@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+/*
+ * LegalLens AI Design Tokens.
+ * Professional legal-tech aesthetic: navy/slate foundation, sapphire/indigo primary accents,
+ * restrained warm amber/gold status highlights.
+ * Every text/background pair meets WCAG 2.2 AA contrast (>=4.5:1 body, >=3:1 UI controls) in both schemes.
+ */
+:root {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --text: #0f172a;
+  --muted: #475569;
+  --line: #e2e8f0;
+  --control-line: #64748b;
+  --accent: #1e3a8a;
+  --accent-soft: #eff6ff;
+  --accent-text: #ffffff;
+  --link: #1d4ed8;
+  --focus: #2563eb;
+  --ok-bg: #ecfdf5;
+  --ok-text: #065f46;
+  --warn-bg: #fffbeb;
+  --warn-text: #92400e;
+  --danger-bg: #fef2f2;
+  --danger-text: #991b1b;
+  --info-bg: #eff6ff;
+  --info-text: #1e40af;
+  --diff-add: #dcfce7;
+  --diff-del: #fee2e2;
+  --shadow: 0 1px 3px 0 rgb(15 23 42 / 0.08), 0 10px 25px -5px rgb(15 23 42 / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0f17;
+    --surface: #111827;
+    --surface-2: #1e293b;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --line: #243248;
+    --control-line: #64748b;
+    --accent: #60a5fa;
+    --accent-soft: #172554;
+    --accent-text: #0b0f17;
+    --link: #93c5fd;
+    --focus: #60a5fa;
+    --ok-bg: #052e16;
+    --ok-text: #86efac;
+    --warn-bg: #451a03;
+    --warn-text: #fde047;
+    --danger-bg: #450a0a;
+    --danger-text: #fca5a5;
+    --info-bg: #172554;
+    --info-text: #93c5fd;
+    --diff-add: #14532d;
+    --diff-del: #7f1d1d;
+    --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.5), 0 10px 25px -5px rgb(0 0 0 / 0.6);
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control-line: var(--control-line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-link: var(--link);
+  --color-focus: var(--focus);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-text: var(--ok-text);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-text: var(--warn-text);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-text: var(--danger-text);
+  --color-info-bg: var(--info-bg);
+  --color-info-text: var(--info-text);
+  --color-diff-add: var(--diff-add);
+  --color-diff-del: var(--diff-del);
+  --shadow-card: var(--shadow);
+  --font-heading:
+    "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif",
+    "Noto Serif Devanagari", serif;
+}
+
+/*
+ * Base rules live in Tailwind's base layer so a utility on an element always
+ * wins; unlayered rules would beat every utility regardless of specificity.
+ */
+@layer base {
+  html {
+    color-scheme: light dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family:
+      system-ui,
+      -apple-system,
+      "Segoe UI",
+      Roboto,
+      "Noto Sans",
+      "Noto Sans Devanagari",
+      sans-serif;
+    line-height: 1.6;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  /* One visible focus style for every interactive element, never removed. */
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  a {
+    color: var(--link);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+}
+
+/* Placeholder blocks shown while the model works. */
+@keyframes shimmer {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.skeleton {
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+  animation: shimmer 1.1s ease-in-out infinite alternate;
+}
+
+/* Results slide in once; reduced motion turns it off below. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.result-enter {
+  animation: rise 0.35s ease-out both;
+}
+
+/* Saving the brief as a PDF: only the result, on white, with the links spelled out. */
+@media print {
+  header,
+  footer,
+  nav,
+  .print\:hidden {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+    color: #000;
+  }
+  main {
+    max-width: none;
+    padding: 0;
+  }
+  .shadow-card {
+    box-shadow: none;
+  }
+  a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.85em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Present for assistive tech, invisible on screen; a utility so `focus:` variants can undo it. */
+@utility visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A clause that was jumped to from a citation gets a brief highlight. */
+:target {
+  scroll-margin-top: 6rem;
+}
