@@ -477,15 +477,3 @@ LegalLens AI was developed with web accessibility as a foundational requirement:
 LegalLens AI is an informational technology tool designed to enhance legal document literacy. It does not provide legal advice, representation, or opinions, and cannot substitute for the advice of an advocate licensed to practice in your jurisdiction. Never disregard professional legal advice or delay seeking it because of information provided by LegalLens AI.
 
 ---
-
-## Credits & Attribution
-
-LegalLens AI is built upon and substantially personalized from the foundational open-source architecture of [**ClauseSaathi**](https://github.com/Bisman-Singh/clausesaathi), originally created by **Bisman Singh**.
-
-We gratefully acknowledge the core design decisions, robust deterministic segmentation foundations, WCAG 2.2 AA accessibility architecture, and IndiaCode API integration established in the original project, released under the MIT License.
-
----
-
-## License
-
-This project is open source and available under the terms of the [MIT License](LICENSE).
