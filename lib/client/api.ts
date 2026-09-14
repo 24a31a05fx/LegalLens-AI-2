@@ -1,4 +1,4 @@
-import type { AnalysisResult } from "@/lib/analysis/schemas";
+import type { AnalysisResult, NegotiationDraft } from "@/lib/analysis/schemas";
 import type { ClauseChange, ClauseChangeKind } from "@/lib/compare/diff";
 import type { ChangeExplanation } from "@/lib/compare/explain";
 import type { ParsedDocument } from "@/lib/document/types";
@@ -15,6 +15,7 @@ export class ApiError extends Error {
   constructor(
     readonly code: string,
     readonly status: number,
+    readonly retryAfterSeconds?: number,
   ) {
     super(code);
     this.name = "ApiError";
@@ -63,7 +64,17 @@ const PAYLOAD_TOO_LARGE = 413;
 async function parseResponse<T>(response: Response): Promise<T> {
   if (response.status === PAYLOAD_TOO_LARGE) throw new ApiError("file_too_large", response.status);
   const body = (await response.json().catch(() => ({}))) as { error?: string };
-  if (!response.ok) throw new ApiError(body.error ?? "unknown", response.status);
+  if (!response.ok) {
+    const retryHeader = response.headers.get("Retry-After");
+    let retryAfterSeconds: number | undefined;
+    if (retryHeader) {
+      const parsed = parseInt(retryHeader, 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        retryAfterSeconds = parsed;
+      }
+    }
+    throw new ApiError(body.error ?? "unknown", response.status, retryAfterSeconds);
+  }
   return body as T;
 }
 
@@ -112,6 +123,25 @@ export async function compare(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ before, after, locale }),
+    }),
+  );
+}
+
+export interface DraftParams {
+  clauseId: string;
+  clauseText: string;
+  riskTitle: string;
+  riskExplanation: string;
+  locale: string;
+  validClauseIds?: string[];
+}
+
+export async function fetchDraft(params: DraftParams): Promise<NegotiationDraft> {
+  return parseResponse(
+    await fetch("/api/draft", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(params),
     }),
   );
 }

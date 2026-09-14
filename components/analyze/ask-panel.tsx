@@ -2,7 +2,15 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { useId, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { z } from "zod";
 import { useLocale, useT } from "@/components/locale-provider";
 import { Alert } from "@/components/ui/alert";
@@ -11,6 +19,11 @@ import { CONTROL_CLASS } from "@/components/ui/field";
 import { CitedText } from "@/components/analyze/cited-text";
 import { LIMITS } from "@/lib/constants";
 import type { ParsedDocument } from "@/lib/document/types";
+import {
+  isVoiceSupported,
+  startVoiceRecognition,
+  type VoiceRecognitionHandle,
+} from "@/lib/client/voice-input";
 
 export interface AskPanelProps {
   /** The raw document text the answers must stay inside. */
@@ -135,24 +148,73 @@ interface QuestionFormProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }
 
+const noop = () => () => undefined;
+
 /** One labelled box and an Ask button; hidden when printing the brief. */
 function QuestionForm({ id, question, busy, onChange, onSubmit }: QuestionFormProps) {
   const t = useT();
+  const { locale } = useLocale();
+  const voiceSupported = useSyncExternalStore(noop, isVoiceSupported);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<VoiceRecognitionHandle | null>(null);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  function toggleVoice() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    setListening(true);
+    recognitionRef.current = startVoiceRecognition({
+      locale,
+      onResult: (transcript) => {
+        const next = question.trim() ? `${question.trim()} ${transcript}` : transcript;
+        onChange(next);
+        setListening(false);
+      },
+      onError: () => setListening(false),
+      onEnd: () => setListening(false),
+    });
+  }
+
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-2 print:hidden sm:flex-row sm:items-end">
       <div className="flex flex-1 flex-col gap-1">
         <label htmlFor={id} className="font-medium">
           {t("askLabel")}
         </label>
-        <input
-          id={id}
-          type="text"
-          value={question}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={t("askPlaceholder")}
-          maxLength={LIMITS.MAX_QUESTION_CHARS}
-          className={`${CONTROL_CLASS} min-h-11`}
-        />
+        <div className="flex gap-2">
+          <input
+            id={id}
+            type="text"
+            value={question}
+            onChange={(event) => onChange(event.target.value)}
+            placeholder={t("askPlaceholder")}
+            maxLength={LIMITS.MAX_QUESTION_CHARS}
+            className={`${CONTROL_CLASS} min-h-11 flex-1`}
+          />
+          {voiceSupported ? (
+            <Button
+              type="button"
+              variant="secondary"
+              aria-label={listening ? t("voiceListening") : t("voiceInput")}
+              aria-pressed={listening}
+              onClick={toggleVoice}
+              className={listening ? "border-accent bg-accent-soft" : ""}
+            >
+              <span aria-hidden="true">🎤</span>
+              <span className="sr-only sm:not-sr-only sm:text-xs">
+                {listening ? t("voiceListening") : t("voiceInput")}
+              </span>
+            </Button>
+          ) : null}
+        </div>
       </div>
       <Button type="submit" aria-disabled={busy || question.trim().length === 0}>
         {t("askSubmit")}

@@ -38,6 +38,16 @@ export class RateLimiter {
     return true;
   }
 
+  /** Seconds until the oldest active hit expires, or the default window in seconds. */
+  retryAfterSeconds(key: string): number {
+    const cutoff = this.now() - this.windowMs;
+    const recent = (this.hits.get(key) ?? []).filter((at) => at > cutoff);
+    const oldest = recent[0];
+    if (oldest === undefined) return Math.ceil(this.windowMs / 1000);
+    const msRemaining = oldest + this.windowMs - this.now();
+    return Math.max(1, Math.ceil(msRemaining / 1000));
+  }
+
   /** How many addresses are being tracked right now. */
   get size(): number {
     return this.hits.size;

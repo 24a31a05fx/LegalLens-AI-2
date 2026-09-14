@@ -15,6 +15,9 @@ import { isIsoDate } from "@/lib/deadlines/compute";
 export const severitySchema = z.enum(["low", "medium", "high"]);
 export type Severity = z.infer<typeof severitySchema>;
 
+export const confidenceSchema = z.enum(["high", "low"]);
+export type Confidence = z.infer<typeof confidenceSchema>;
+
 const CLAUSE_ID = /^c\d+$/;
 /** "c3", "[c3]" and " C3 " all mean clause 3; anything else fails the item. */
 const clauseIdSchema = z
@@ -82,13 +85,20 @@ export const keyTermSchema = z.object({
   meaning: bounded(400),
   clauseId: clauseIdSchema,
 });
+export type KeyTerm = z.infer<typeof keyTermSchema>;
 
-export const summaryPointSchema = z.object({ text: bounded(400), clauseIds: clauseIdList });
+export const summaryPointSchema = z.object({
+  text: bounded(400),
+  clauseIds: clauseIdList,
+  confidence: confidenceSchema.catch("low"),
+});
+export type SummaryPoint = z.infer<typeof summaryPointSchema>;
 
 export const inconsistencySchema = z.object({
   description: bounded(400),
   clauseIds: clauseIdList,
 });
+export type Inconsistency = z.infer<typeof inconsistencySchema>;
 
 export const documentBriefSchema = z.object({
   documentType: bounded(80),
@@ -117,7 +127,13 @@ export type DeadlineWire = z.infer<typeof deadlineWireSchema>;
 export const documentBriefWireSchema = z.object({
   documentType: z.string(),
   parties: z.array(z.string()),
-  summary: z.array(z.object({ text: z.string(), clauseIds: z.array(z.string()) })),
+  summary: z.array(
+    z.object({
+      text: z.string(),
+      clauseIds: z.array(z.string()),
+      confidence: z.enum(["high", "low"]),
+    }),
+  ),
   keyTerms: z.array(z.object({ term: z.string(), meaning: z.string(), clauseId: z.string() })),
   obligations: z.array(
     z.object({
@@ -180,4 +196,35 @@ export interface AnalysisResult {
   /** Citations the model produced that pointed at clauses that do not exist. */
   droppedCitations: number;
   model: string;
+}
+
+export const MANDATORY_DRAFT_DISCLAIMER =
+  "Draft to review — not legal advice or legal correspondence.";
+
+export const negotiationDraftWireSchema = z.object({
+  clauseId: z.string(),
+  riskTitle: z.string(),
+  proposedChange: z.string(),
+  explanation: z.string(),
+  clauseIds: z.array(z.string()),
+  disclaimer: z.string(),
+});
+export type NegotiationDraftWire = z.infer<typeof negotiationDraftWireSchema>;
+
+export const negotiationDraftSchema = z.object({
+  clauseId: clauseIdSchema,
+  riskTitle: bounded(120),
+  proposedChange: bounded(1200),
+  explanation: bounded(600),
+  clauseIds: clauseIdList,
+  disclaimer: z.string().default(MANDATORY_DRAFT_DISCLAIMER),
+});
+export type NegotiationDraft = z.infer<typeof negotiationDraftSchema>;
+
+/** Validate a model-produced draft into a safe negotiation proposal. */
+export function toDraft(wire: NegotiationDraftWire): NegotiationDraft {
+  return negotiationDraftSchema.parse({
+    ...wire,
+    disclaimer: MANDATORY_DRAFT_DISCLAIMER,
+  });
 }

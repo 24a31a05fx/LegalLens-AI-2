@@ -1,7 +1,7 @@
 import { DEFAULT_LOCALE, LOCALES, type Locale } from "@/lib/constants";
 import { translations, type TranslationKey } from "@/lib/i18n/translations";
 
-export type { TranslationKey };
+export type { Locale, TranslationKey };
 
 /** Look up a string for a locale, with `{name}` placeholders substituted. */
 export function t(

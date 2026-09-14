@@ -16,6 +16,7 @@ vi.mock("@ai-sdk/react", () => ({
 }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   resetAnalysisStore();
 });
@@ -128,6 +129,38 @@ describe("AnalyzeWorkspace", () => {
     await userEvent.click(screen.getByRole("button", { name: "Explain this document" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Too many requests"));
   });
+
+  it("shows countdown when rate-limited error includes retry-after and counts down", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "rate_limited" }), {
+            status: 429,
+            headers: { "Retry-After": "2" },
+          }),
+      ),
+    );
+    renderWithLocale(<AnalyzeWorkspace />);
+    await userEvent.click(screen.getByRole("button", { name: "Legal notice from a landlord" }));
+    await userEvent.click(screen.getByRole("button", { name: "Explain this document" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Too many requests. Please try again in 2 seconds.",
+      ),
+    );
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/1 seconds?/), {
+      timeout: 3000,
+    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Too many requests. Please wait a minute and try again.",
+        );
+      },
+      { timeout: 3000 },
+    );
+  }, 10_000);
 
   it("restores the previous analysis from session storage", () => {
     window.sessionStorage.setItem(

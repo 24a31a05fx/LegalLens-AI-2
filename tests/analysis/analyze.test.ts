@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LanguageModel } from "ai";
-import { analyzeDocument } from "@/lib/analysis/analyze";
+import { analyzeDocument, analyzeDocumentChunked } from "@/lib/analysis/analyze";
+import { AI_DEADLINE_MS } from "@/lib/constants";
 import { analysisSystemPrompt, analysisUserPrompt } from "@/lib/analysis/prompts";
 import type { DocumentBriefWire } from "@/lib/analysis/schemas";
 import { segmentDocument } from "@/lib/document/segment";
@@ -13,7 +14,7 @@ const document = segmentDocument(
 const generated: DocumentBriefWire = {
   documentType: "Rent agreement",
   parties: ["Landlord", "Tenant"],
-  summary: [{ text: "Deposit is three months of rent.", clauseIds: ["c1"] }],
+  summary: [{ text: "Deposit is three months of rent.", clauseIds: ["c1"], confidence: "high" }],
   keyTerms: [],
   obligations: [
     {
@@ -82,6 +83,112 @@ describe("analyzeDocument", () => {
     expect(call.system).toBe(analysisSystemPrompt("en"));
     expect(call.prompt).toBe(analysisUserPrompt({ document, situation: "I am the tenant" }));
     expect(call.temperature).toBe(0.2);
+  });
+});
+
+describe("analyzeDocumentChunked", () => {
+  it("delegates to analyzeDocument when document charCount <= maxDocumentChars", async () => {
+    const generate = vi.fn(async () => ({ output: generated })) as never;
+    const result = await analyzeDocumentChunked(
+      { document, situation: "I am the tenant", locale: "en", state: "Karnataka" },
+      {
+        factory: () => ({ modelId: "m" }) as unknown as LanguageModel,
+        env: { GOOGLE_GENERATIVE_AI_API_KEY: "g" },
+        statutes,
+        generate,
+      },
+      { maxDocumentChars: 100_000 },
+    );
+    expect(result.brief.documentType).toBe("Rent agreement");
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("chunks and merges long documents with cross-chunk reconciliation", async () => {
+    const chunk1Output: DocumentBriefWire = {
+      ...generated,
+      summary: [{ text: "Summary chunk 1", clauseIds: ["c1"], confidence: "high" }],
+      keyTerms: [{ term: "Lease Period", meaning: "11 months", clauseId: "c1" }],
+      obligations: [
+        {
+          party: "Tenant",
+          action: "Pay rent",
+          clauseId: "c1",
+          deadline: { kind: "relative", days: 5, from: "month start", date: null },
+        },
+      ],
+    };
+    const chunk2Output: DocumentBriefWire = {
+      ...generated,
+      summary: [{ text: "Summary chunk 2", clauseIds: ["c2"], confidence: "low" }],
+      keyTerms: [{ term: "Lease Period", meaning: "36 months", clauseId: "c2" }],
+      obligations: [
+        {
+          party: "Tenant",
+          action: "Pay rent",
+          clauseId: "c2",
+          deadline: { kind: "relative", days: 10, from: "month start", date: null },
+        },
+      ],
+    };
+
+    let callCount = 0;
+    const generate = vi.fn(async () => {
+      callCount++;
+      return { output: callCount === 1 ? chunk1Output : chunk2Output };
+    }) as never;
+
+    const result = await analyzeDocumentChunked(
+      { document, situation: "", locale: "en", state: null },
+      {
+        factory: () => ({ modelId: "m" }) as unknown as LanguageModel,
+        env: { GOOGLE_GENERATIVE_AI_API_KEY: "g" },
+        statutes,
+        generate,
+      },
+      { maxDocumentChars: 10, chunkTargetChars: 20 },
+    );
+
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(result.brief.summary).toHaveLength(2);
+    expect(result.brief.inconsistencies.length).toBeGreaterThan(0);
+  });
+
+  it("handles single chunk when chunkDocument returns 1 chunk despite exceeding maxDocumentChars", async () => {
+    const singleClauseDoc = segmentDocument("Only one clause here that is long.");
+    const generate = vi.fn(async () => ({ output: generated })) as never;
+    const result = await analyzeDocumentChunked(
+      { document: singleClauseDoc, situation: "", locale: "en", state: null },
+      {
+        factory: () => ({ modelId: "m" }) as unknown as LanguageModel,
+        env: { GOOGLE_GENERATIVE_AI_API_KEY: "g" },
+        statutes,
+        generate,
+      },
+      { maxDocumentChars: 5, chunkTargetChars: 5 },
+    );
+    expect(result.brief.documentType).toBe("Rent agreement");
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("breaks early when deadline is exceeded and falls back to chunk 0 if no results completed", async () => {
+    const generate = vi.fn(async () => ({ output: generated })) as never;
+    const nowSpy = vi.spyOn(Date, "now");
+    // Start at 0, then during loop already exceed AI_DEADLINE_MS
+    nowSpy.mockReturnValueOnce(1000).mockReturnValueOnce(1000 + AI_DEADLINE_MS + 5000);
+
+    const result = await analyzeDocumentChunked(
+      { document, situation: "", locale: "en", state: null },
+      {
+        factory: () => ({ modelId: "m" }) as unknown as LanguageModel,
+        env: { GOOGLE_GENERATIVE_AI_API_KEY: "g" },
+        statutes,
+        generate,
+      },
+      { maxDocumentChars: 10, chunkTargetChars: 20 },
+    );
+
+    expect(result.brief.documentType).toBe("Rent agreement");
+    nowSpy.mockRestore();
   });
 });
 

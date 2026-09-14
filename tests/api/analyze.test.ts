@@ -10,7 +10,7 @@ import { SAMPLE_TEXT, fakeDeps, jsonPost } from "@/tests/api/helpers";
 const brief: DocumentBriefWire = {
   documentType: "Rent agreement",
   parties: ["Landlord", "Tenant"],
-  summary: [{ text: "Deposit is three months rent.", clauseIds: ["c1"] }],
+  summary: [{ text: "Deposit is three months rent.", clauseIds: ["c1"], confidence: "high" }],
   keyTerms: [],
   obligations: [],
   risks: [],
@@ -234,9 +234,29 @@ describe("POST /api/analyze", () => {
     const short = await POST(jsonPost("/api/analyze", { text: "hi" }));
     await expect(short.json()).resolves.toMatchObject({ error: "too_short" });
     const long = await POST(
-      jsonPost("/api/analyze", { text: "x".repeat(LIMITS.MAX_DOCUMENT_CHARS + 1) }),
+      jsonPost("/api/analyze", { text: "x".repeat(LIMITS.MAX_CHUNKED_DOCUMENT_CHARS + 1) }),
     );
     await expect(long.json()).resolves.toMatchObject({ error: "too_long" });
+  });
+
+  it("analyzes a document exceeding MAX_DOCUMENT_CHARS using chunking", async () => {
+    const generate = vi.fn<(...args: unknown[]) => Promise<{ output: DocumentBriefWire }>>(() =>
+      Promise.resolve({ output: brief }),
+    );
+    setServerDeps(fakeDeps(generate));
+    const longDoc = `1. First Clause\n${"A".repeat(35_000)}\n\n2. Second Clause\n${"B".repeat(35_000)}`;
+    const response = await POST(
+      jsonPost("/api/analyze", {
+        text: longDoc,
+        situation: "",
+        locale: "en",
+      }),
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.document.charCount).toBeGreaterThan(LIMITS.MAX_DOCUMENT_CHARS);
+    expect(body.result.brief.documentType).toBe("Rent agreement");
+    expect(generate).toHaveBeenCalledTimes(2);
   });
 
   it("serves a repeated document from the cache without a second model call", async () => {

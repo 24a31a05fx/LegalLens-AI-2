@@ -1,4 +1,4 @@
-import { analyzeDocument } from "@/lib/analysis/analyze";
+import { analyzeDocumentChunked } from "@/lib/analysis/analyze";
 import { segmentDocument } from "@/lib/document/segment";
 import { guardAiRequest, toHttpError } from "@/lib/http/ai-request";
 import { analysisKey } from "@/lib/analysis/cache";
@@ -34,7 +34,7 @@ export async function POST(request: Request): Promise<Response> {
     };
     // The same text with the same context gives the same brief; the samples hit this constantly.
     const key = analysisKey({ ...analysis, text: input.text });
-    const result = analysisCache.get(key) ?? (await analyzeDocument(analysis, deps));
+    const result = analysisCache.get(key) ?? (await analyzeDocumentChunked(analysis, deps));
     analysisCache.set(key, result);
     return Response.json({ document, result, source: input.source, jurisdiction });
   } catch (error) {

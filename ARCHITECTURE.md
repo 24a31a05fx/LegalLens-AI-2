@@ -98,3 +98,5 @@ cheap to reject before a model is called.
 - The rate limiter is per serverless instance. See `SECURITY.md`.
 - IndiaCode covers legislation, not case law. The app never claims otherwise.
 - Hindi output quality depends on the model; the interface strings are reviewed.
+- PWA & Offline Model: Installability is provided via Web App Manifest (`app/manifest.ts`). Offline HTML shell caching via a service worker is intentionally omitted because the per-request fresh CSP nonce architecture (`proxy.ts` with `'strict-dynamic'`) makes cached HTML with stale nonces unexecutable. Client-side offline status is signaled via an accessible status banner (`components/offline-indicator.tsx`).
+- Long documents: Documents exceeding the single-pass limit are segmented into clause-safe chunks (`lib/analysis/chunk.ts`), analyzed within shared deadline budgets, merged deterministically (`lib/analysis/merge.ts`), cross-reconciled (`lib/analysis/cross-chunk.ts`), and verified globally against the full document's clause ids.

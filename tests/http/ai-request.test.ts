@@ -20,6 +20,7 @@ describe("guardAiRequest", () => {
       guardAiRequest(request(), limiter);
     } catch (error) {
       expect((error as HttpError).status).toBe(429);
+      expect((error as HttpError).headers?.["Retry-After"]).toBeDefined();
     }
   });
 });

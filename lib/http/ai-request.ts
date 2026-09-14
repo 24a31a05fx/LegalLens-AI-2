@@ -6,8 +6,12 @@ import type { RateLimiter } from "@/lib/http/rate-limit";
 /** Checks every AI-backed route runs before doing any work. */
 export function guardAiRequest(request: Request, limiter: RateLimiter): void {
   assertSameOrigin(request);
-  if (!limiter.allow(clientAddress(request))) {
-    throw new HttpError(429, "rate_limited", "Too many requests. Please wait a minute.");
+  const addr = clientAddress(request);
+  if (!limiter.allow(addr)) {
+    const retryAfter = limiter.retryAfterSeconds(addr);
+    throw new HttpError(429, "rate_limited", "Too many requests. Please wait a minute.", {
+      "Retry-After": String(retryAfter),
+    });
   }
 }
 

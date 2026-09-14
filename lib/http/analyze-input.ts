@@ -42,7 +42,7 @@ const jsonSchema = z.object({
 });
 
 /** JSON bodies may carry the whole document plus a little metadata. */
-const MAX_JSON_BYTES = LIMITS.MAX_DOCUMENT_CHARS * 4 + 4096;
+const MAX_JSON_BYTES = LIMITS.MAX_CHUNKED_DOCUMENT_CHARS * 4 + 4096;
 /** Multipart bodies carry the file plus a little metadata. */
 const MAX_MULTIPART_BYTES = LIMITS.MAX_UPLOAD_BYTES + 8192;
 
@@ -126,6 +126,6 @@ function stringField(form: FormData, name: string): string {
 function validateText(text: string): string {
   const trimmed = text.trim();
   if (trimmed.length < LIMITS.MIN_DOCUMENT_CHARS) throw new HttpError(400, "too_short");
-  if (trimmed.length > LIMITS.MAX_DOCUMENT_CHARS) throw new HttpError(400, "too_long");
+  if (trimmed.length > LIMITS.MAX_CHUNKED_DOCUMENT_CHARS) throw new HttpError(400, "too_long");
   return trimmed;
 }

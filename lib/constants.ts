@@ -5,6 +5,10 @@
 export const LIMITS = {
   /** Longest document text accepted for analysis, in characters. */
   MAX_DOCUMENT_CHARS: 60_000,
+  /** Target character size per chunk when splitting long documents. */
+  CHUNK_TARGET_CHARS: 30_000,
+  /** Longest document text accepted for chunked analysis, in characters. */
+  MAX_CHUNKED_DOCUMENT_CHARS: 250_000,
   /** Shortest text that can plausibly be a legal document. */
   MIN_DOCUMENT_CHARS: 80,
   /** Largest upload accepted, PDF or image, in bytes; the platform rejects bodies over 4.5 MB. Photos are shrunk in the browser first. */

@@ -5,7 +5,9 @@ import { BriefHeader } from "@/components/analyze/brief-header";
 import { Checklist } from "@/components/analyze/checklist";
 import { ClauseList } from "@/components/analyze/clause-list";
 import { ClauseLink, ClauseLinks } from "@/components/analyze/clause-link";
+import { Feedback } from "@/components/analyze/feedback";
 import { LegalAidPanel } from "@/components/analyze/legal-aid-panel";
+import { ReadAloud } from "@/components/analyze/read-aloud";
 import { ResultNav } from "@/components/analyze/result-nav";
 import { RiskList } from "@/components/analyze/risk-list";
 import { SimpleList } from "@/components/analyze/simple-list";
@@ -97,6 +99,7 @@ export function AnalysisView({
   return (
     <article className="flex flex-col gap-8">
       <BriefHeader result={result} jurisdiction={jurisdiction} />
+      <ReadAloud text={brief.summary.map((point) => point.text).join(" ")} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_14rem]">
         <div className="flex flex-col gap-10">
           <Section id="summary" title={t("sectionSummary")}>
@@ -105,6 +108,11 @@ export function AnalysisView({
                 <li key={index}>
                   {point.text}
                   <ClauseLinks document={document} clauseIds={point.clauseIds} />
+                  {point.confidence === "low" ? (
+                    <p role="note" className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                      {t("confidenceLowWarning")}
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -128,6 +136,7 @@ export function AnalysisView({
             items={brief.questionsForLawyer}
           />
           <Checklist id="checklist" title={t("sectionChecklist")} items={brief.checklist} />
+          <Feedback />
           <Section id="legal-aid" title={t("sectionLegalAid")}>
             <LegalAidPanel />
           </Section>

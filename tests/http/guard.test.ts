@@ -142,6 +142,12 @@ describe("jsonError", () => {
     expect(known.status).toBe(429);
     await expect(known.json()).resolves.toEqual({ error: "rate_limited", message: "Slow down." });
 
+    const knownWithHeaders = jsonError(
+      new HttpError(429, "rate_limited", "Slow down.", { "Retry-After": "60" }),
+    );
+    expect(knownWithHeaders.status).toBe(429);
+    expect(knownWithHeaders.headers.get("Retry-After")).toBe("60");
+
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const unknown = jsonError(new Error("secret detail"));
     expect(unknown.status).toBe(500);

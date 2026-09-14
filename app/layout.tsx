@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { LocaleProvider } from "@/components/locale-provider";
+import { OfflineIndicator } from "@/components/offline-indicator";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { SkipLink } from "@/components/skip-link";
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
   description:
     "Intelligent legal document analysis and clause intelligence platform. Plain-language explanations with clause citations, obligations and deadlines, statutory risks checked against Indian law, and questions for legal professionals.",
   metadataBase: new URL("https://legallens.ai"),
+  manifest: "/manifest.webmanifest",
 };
 
 /** Every page renders per request so the CSP nonce from `proxy.ts` applies. */
@@ -32,6 +34,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <LocaleProvider>
           <SkipLink />
           <SiteHeader />
+          <OfflineIndicator />
           <main
             id="main-content"
             tabIndex={-1}

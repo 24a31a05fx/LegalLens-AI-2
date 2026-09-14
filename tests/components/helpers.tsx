@@ -18,8 +18,8 @@ export const FIXTURE_RESULT: AnalysisResult = {
     documentType: "Rent agreement",
     parties: ["Mr. Example Owner", "Ms. Sample Tenant"],
     summary: [
-      { text: "The tenancy lasts eleven months.", clauseIds: ["c2"] },
-      { text: "The deposit is ten months of rent.", clauseIds: ["c4", "c3"] },
+      { text: "The tenancy lasts eleven months.", clauseIds: ["c2"], confidence: "high" },
+      { text: "The deposit is ten months of rent.", clauseIds: ["c4", "c3"], confidence: "high" },
     ],
     keyTerms: [
       { term: "Lock-in", meaning: "A period when neither side can leave.", clauseId: "c5" },

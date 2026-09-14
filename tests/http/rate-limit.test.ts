@@ -82,6 +82,20 @@ describe("RateLimiter", () => {
     expect(limiter.size).toBe(capacity);
   });
 
+  it("computes retryAfterSeconds based on oldest active hit in window", () => {
+    let now = 10_000;
+    const limiter = new RateLimiter(2, 60_000, () => now);
+    limiter.allow("user1"); // at 10_000, expires at 70_000
+    now = 20_000;
+    limiter.allow("user1"); // at 20_000, expires at 80_000
+    // At now = 25_000, 70_000 - 25_000 = 45_000 ms -> 45 seconds
+    now = 25_000;
+    expect(limiter.retryAfterSeconds("user1")).toBe(45);
+
+    // When no hits exist for a key, returns full window in seconds
+    expect(limiter.retryAfterSeconds("unknown-key")).toBe(60);
+  });
+
   it("exposes the AI limit configuration", () => {
     expect(AI_RATE_LIMIT).toEqual({ limit: 10, windowMs: 60_000 });
   });

@@ -12,6 +12,7 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: string,
     message?: string,
+    readonly headers?: Record<string, string>,
   ) {
     super(message ?? code);
     this.name = "HttpError";
@@ -82,7 +83,10 @@ export function clientAddress(request: Request): string {
 
 export function jsonError(error: unknown): Response {
   if (error instanceof HttpError) {
-    return Response.json({ error: error.code, message: error.message }, { status: error.status });
+    return Response.json(
+      { error: error.code, message: error.message },
+      { status: error.status, headers: error.headers },
+    );
   }
   console.error("unhandled api error", error);
   return Response.json(

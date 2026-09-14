@@ -37,7 +37,7 @@ const env = { GOOGLE_GENERATIVE_AI_API_KEY: "g" };
 const brief: DocumentBriefWire = {
   documentType: "Rent agreement",
   parties: ["Landlord", "Tenant"],
-  summary: [{ text: "Eleven month tenancy.", clauseIds: ["c2"] }],
+  summary: [{ text: "Eleven month tenancy.", clauseIds: ["c2"], confidence: "high" }],
   keyTerms: [],
   obligations: [],
   risks: [],

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { describe, expect, it, vi } from "vitest";
@@ -84,6 +84,57 @@ describe("BriefHeader", () => {
       <BriefHeader result={FIXTURE_RESULT} jurisdiction={{ state: "Goa", basis: "location" }} />,
     );
     expect(screen.getByText("Goa, from your location")).toBeInTheDocument();
+  });
+
+  it("copies formatted text to clipboard on button click", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    renderWithLocale(
+      <BriefHeader result={FIXTURE_RESULT} jurisdiction={{ state: null, basis: "none" }} />,
+    );
+    const copyButton = screen.getByRole("button", { name: "Copy as text" });
+    await userEvent.click(copyButton);
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("LEGAL DOCUMENT SUMMARY"));
+    expect(screen.getByRole("button", { name: "Copied to clipboard" })).toBeInTheDocument();
+  });
+
+  it("gracefully handles clipboard write failure", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("Permission denied"));
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    renderWithLocale(
+      <BriefHeader result={FIXTURE_RESULT} jurisdiction={{ state: null, basis: "none" }} />,
+    );
+    const copyButton = screen.getByRole("button", { name: "Copy as text" });
+    await userEvent.click(copyButton);
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    // Button stays as "Copy as text" on error
+    expect(screen.getByRole("button", { name: "Copy as text" })).toBeInTheDocument();
+  });
+
+  it("reverts copied status after reset delay", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    renderWithLocale(
+      <BriefHeader
+        result={FIXTURE_RESULT}
+        jurisdiction={{ state: null, basis: "none" }}
+        resetDelayMs={50}
+      />,
+    );
+    const copyButton = screen.getByRole("button", { name: "Copy as text" });
+    await userEvent.click(copyButton);
+
+    expect(screen.getByRole("button", { name: "Copied to clipboard" })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Copy as text" })).toBeInTheDocument();
+    });
   });
 });
 

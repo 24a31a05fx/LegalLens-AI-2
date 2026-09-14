@@ -80,7 +80,7 @@ describe("AnalysisView", () => {
           droppedCitations: 0,
           brief: {
             ...FIXTURE_RESULT.brief,
-            summary: [{ text: "No citations.", clauseIds: [] }],
+            summary: [{ text: "No citations.", clauseIds: [], confidence: "high" }],
             keyTerms: [],
             obligations: [],
             risks: [],
@@ -97,6 +97,32 @@ describe("AnalysisView", () => {
     expect(screen.getByText("No citations.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Key terms" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Options to consider" })).toBeNull();
+  });
+
+  it("renders a warning for low-confidence summary points and no warning for high-confidence points", () => {
+    renderWithLocale(
+      <AnalysisView
+        document={FIXTURE_DOCUMENT}
+        jurisdiction={{ state: null, basis: "none" }}
+        result={{
+          ...FIXTURE_RESULT,
+          brief: {
+            ...FIXTURE_RESULT.brief,
+            summary: [
+              { text: "Uncertain point.", clauseIds: ["c1"], confidence: "low" },
+              { text: "Certain point.", clauseIds: ["c2"], confidence: "high" },
+            ],
+          },
+        }}
+        documentText="doc"
+        state=""
+        today="2026-09-13"
+      />,
+    );
+    const note = screen.getByRole("note");
+    expect(note).toBeInTheDocument();
+    expect(note).toHaveTextContent("Double-check this with a lawyer.");
+    expect(screen.getAllByRole("note")).toHaveLength(1);
   });
 });
 

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AskPanel } from "@/components/analyze/ask-panel";
 import { LegalAidPanel } from "@/components/analyze/legal-aid-panel";
 import { FIXTURE_DOCUMENT, renderWithLocale } from "@/tests/components/helpers";
+import * as voiceModule from "@/lib/client/voice-input";
 
 const chat = {
   messages: [] as Array<{
@@ -129,5 +130,82 @@ describe("AskPanel", () => {
     renderWithLocale(<AskPanel documentText="doc" document={FIXTURE_DOCUMENT} state="" />);
     await userEvent.type(screen.getByLabelText("Your question"), "Q{enter}");
     expect(chat.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("hides voice input button when unsupported", () => {
+    vi.spyOn(voiceModule, "isVoiceSupported").mockReturnValue(false);
+    renderWithLocale(<AskPanel documentText="doc" document={FIXTURE_DOCUMENT} state="" />);
+    expect(screen.queryByRole("button", { name: /Voice input/i })).toBeNull();
+  });
+
+  it("shows voice input button when supported and captures spoken question", async () => {
+    vi.spyOn(voiceModule, "isVoiceSupported").mockReturnValue(true);
+    let capturedOptions: voiceModule.StartVoiceRecognitionOptions | undefined;
+    const stopFn = vi.fn();
+    vi.spyOn(voiceModule, "startVoiceRecognition").mockImplementation((options) => {
+      capturedOptions = options;
+      return { stop: stopFn };
+    });
+
+    renderWithLocale(<AskPanel documentText="doc" document={FIXTURE_DOCUMENT} state="" />);
+    const voiceButton = screen.getByRole("button", { name: /Voice input/i });
+    expect(voiceButton).toBeInTheDocument();
+    expect(voiceButton).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(voiceButton);
+    expect(voiceModule.startVoiceRecognition).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Listening/i })).toBeInTheDocument();
+
+    act(() => {
+      capturedOptions?.onResult("What are my obligations?");
+    });
+    const box = screen.getByLabelText("Your question");
+    expect(box).toHaveValue("What are my obligations?");
+    expect(screen.getByRole("button", { name: /Voice input/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Voice input/i }));
+    act(() => {
+      capturedOptions?.onResult("and what about deposit?");
+    });
+    expect(box).toHaveValue("What are my obligations? and what about deposit?");
+  });
+
+  it("allows stopping voice listening by clicking the button again", async () => {
+    vi.spyOn(voiceModule, "isVoiceSupported").mockReturnValue(true);
+    const stopFn = vi.fn();
+    vi.spyOn(voiceModule, "startVoiceRecognition").mockReturnValue({ stop: stopFn });
+
+    renderWithLocale(<AskPanel documentText="doc" document={FIXTURE_DOCUMENT} state="" />);
+    const voiceButton = screen.getByRole("button", { name: /Voice input/i });
+    await userEvent.click(voiceButton);
+
+    const listeningButton = screen.getByRole("button", { name: /Listening/i });
+    await userEvent.click(listeningButton);
+    expect(stopFn).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Voice input/i })).toBeInTheDocument();
+  });
+
+  it("resets listening state on voice recognition error or end", async () => {
+    vi.spyOn(voiceModule, "isVoiceSupported").mockReturnValue(true);
+    let capturedOptions: voiceModule.StartVoiceRecognitionOptions | undefined;
+    vi.spyOn(voiceModule, "startVoiceRecognition").mockImplementation((options) => {
+      capturedOptions = options;
+      return { stop: vi.fn() };
+    });
+
+    renderWithLocale(<AskPanel documentText="doc" document={FIXTURE_DOCUMENT} state="" />);
+    await userEvent.click(screen.getByRole("button", { name: /Voice input/i }));
+    expect(screen.getByRole("button", { name: /Listening/i })).toBeInTheDocument();
+
+    act(() => {
+      capturedOptions?.onError?.("network");
+    });
+    expect(screen.getByRole("button", { name: /Voice input/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Voice input/i }));
+    act(() => {
+      capturedOptions?.onEnd?.();
+    });
+    expect(screen.getByRole("button", { name: /Voice input/i })).toBeInTheDocument();
   });
 });

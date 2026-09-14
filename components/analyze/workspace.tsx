@@ -14,7 +14,7 @@ import {
   subscribeAnalysis,
   writeAnalysis,
 } from "@/lib/client/analysis-store";
-import { analyze, errorKeyFor, type AnalyzeResponse } from "@/lib/client/api";
+import { ApiError, analyze, errorKeyFor, type AnalyzeResponse } from "@/lib/client/api";
 import { shrinkImage } from "@/lib/client/image";
 import type { TranslationKey } from "@/lib/i18n";
 
@@ -53,12 +53,59 @@ export function textFromClauses(response: AnalyzeResponse): string {
 
 const getSnapshot = () => readAnalysis(isStoredAnalysis);
 
+function ErrorAlert({
+  errorKey,
+  countdown,
+}: {
+  errorKey: TranslationKey;
+  countdown: number | null;
+}) {
+  const t = useT();
+  return (
+    <Alert tone="danger" role="alert">
+      {errorKey === "errorRateLimited" && countdown !== null
+        ? t("errorRateLimitedCountdown", { seconds: countdown })
+        : t(errorKey)}
+    </Alert>
+  );
+}
+
+function AnalysisResultSection({
+  analysis,
+  resultRef,
+}: {
+  analysis: StoredAnalysis;
+  resultRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const t = useT();
+  return (
+    <div
+      ref={resultRef}
+      key={`${analysis.response.document.charCount}:${analysis.documentText.slice(0, 64)}`}
+      className="result-enter flex flex-col gap-6"
+    >
+      {analysis.response.source === "transcription" ? (
+        <Alert tone="warn">{t("noticeTranscribed")}</Alert>
+      ) : null}
+      <AnalysisView
+        document={analysis.response.document}
+        result={analysis.response.result}
+        jurisdiction={analysis.response.jurisdiction}
+        documentText={analysis.documentText}
+        state={analysis.state}
+        today={todayIso()}
+      />
+    </div>
+  );
+}
+
 /** The home page: hero, form card, then the result with focus moved to it on arrival. */
 export function AnalyzeWorkspace() {
   const t = useT();
   const { locale } = useLocale();
   const [busy, setBusy] = useState(false);
   const [errorKey, setErrorKey] = useState<TranslationKey | null>(null);
+  const [countdown, setCountdown] = useState<number | null>(null);
   const analysis = useSyncExternalStore(subscribeAnalysis, getSnapshot, readAnalysisOnServer);
   const resultRef = useRef<HTMLDivElement>(null);
   // Focus moves to the result only when one has just arrived, never on a restored page.
@@ -71,9 +118,18 @@ export function AnalyzeWorkspace() {
     }
   }, [analysis, busy]);
 
+  useEffect(() => {
+    if (countdown === null || countdown <= 0) return;
+    const timer = setInterval(() => {
+      setCountdown((prev) => (prev && prev > 1 ? prev - 1 : null));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [countdown]);
+
   async function handleSubmit(values: DocumentFormValues) {
     setBusy(true);
     setErrorKey(null);
+    setCountdown(null);
     try {
       const file = values.file ? await shrinkImage(values.file) : null;
       const response = await analyze({ ...values, file, locale });
@@ -83,6 +139,13 @@ export function AnalyzeWorkspace() {
       writeAnalysis({ response, documentText, state } satisfies StoredAnalysis);
     } catch (error) {
       setErrorKey(errorKeyFor(error));
+      if (
+        error instanceof ApiError &&
+        error.code === "rate_limited" &&
+        typeof error.retryAfterSeconds === "number"
+      ) {
+        setCountdown(error.retryAfterSeconds);
+      }
     } finally {
       setBusy(false);
     }
@@ -106,32 +169,10 @@ export function AnalyzeWorkspace() {
             <ResultSkeleton />
           </>
         ) : null}
-        {errorKey ? (
-          <Alert tone="danger" role="alert">
-            {t(errorKey)}
-          </Alert>
-        ) : null}
+        {errorKey ? <ErrorAlert errorKey={errorKey} countdown={countdown} /> : null}
       </section>
 
-      {analysis ? (
-        <div
-          ref={resultRef}
-          key={`${analysis.response.document.charCount}:${analysis.documentText.slice(0, 64)}`}
-          className="result-enter flex flex-col gap-6"
-        >
-          {analysis.response.source === "transcription" ? (
-            <Alert tone="warn">{t("noticeTranscribed")}</Alert>
-          ) : null}
-          <AnalysisView
-            document={analysis.response.document}
-            result={analysis.response.result}
-            jurisdiction={analysis.response.jurisdiction}
-            documentText={analysis.documentText}
-            state={analysis.state}
-            today={todayIso()}
-          />
-        </div>
-      ) : null}
+      {analysis ? <AnalysisResultSection analysis={analysis} resultRef={resultRef} /> : null}
     </div>
   );
 }

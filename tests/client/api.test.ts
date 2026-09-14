@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, analyze, compare, errorKeyFor } from "@/lib/client/api";
+import { ApiError, analyze, compare, errorKeyFor, fetchDraft } from "@/lib/client/api";
 import { clauseAnchor, clauseLabel } from "@/lib/client/clauses";
 import { clearAnalysis, loadAnalysis, saveAnalysis } from "@/lib/client/storage";
 import { segmentDocument } from "@/lib/document/segment";
@@ -43,6 +43,18 @@ describe("api client", () => {
     const [, emptyInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
     expect(JSON.parse(emptyInit.body as string).text).toBe("");
     await expect(compare("a", "b", "en")).resolves.toEqual({ ok: true });
+    await expect(
+      fetchDraft({
+        clauseId: "c1",
+        clauseText: "text",
+        riskTitle: "risk",
+        riskExplanation: "explanation",
+        locale: "en",
+      }),
+    ).resolves.toEqual({ ok: true });
+    const [draftUrl, draftInit] = fetchMock.mock.calls[4] as unknown as [string, RequestInit];
+    expect(draftUrl).toBe("/api/draft");
+    expect(draftInit.method).toBe("POST");
   });
 
   it("treats the platform's 413 as a file-size error even without a JSON body", async () => {
@@ -69,14 +81,46 @@ describe("api client", () => {
     expect(error.status).toBe(500);
   });
 
-  it("treats the platform's 413 as a file-size error even without a JSON body", async () => {
+  it("extracts retryAfterSeconds from Retry-After header on error", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("Request Entity Too Large", { status: 413 })),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "rate_limited" }), {
+            status: 429,
+            headers: { "Retry-After": "45" },
+          }),
+      ),
     );
-    await expect(
-      analyze({ text: "t", situation: "", locale: "en", state: "", stateBasis: "user" }),
-    ).rejects.toMatchObject({ code: "file_too_large", status: 413 });
+    const errWithHeader = await analyze({
+      text: "t",
+      situation: "",
+      locale: "en",
+      state: "",
+      stateBasis: "user",
+    }).catch((e) => e);
+    expect(errWithHeader).toBeInstanceOf(ApiError);
+    expect(errWithHeader.retryAfterSeconds).toBe(45);
+
+    // Malformed Retry-After header
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "rate_limited" }), {
+            status: 429,
+            headers: { "Retry-After": "not-a-number" },
+          }),
+      ),
+    );
+    const errMalformed = await analyze({
+      text: "t",
+      situation: "",
+      locale: "en",
+      state: "",
+      stateBasis: "user",
+    }).catch((e) => e);
+    expect(errMalformed.retryAfterSeconds).toBeUndefined();
   });
 
   it("maps error codes to translation keys", () => {

@@ -5,7 +5,7 @@ import type { DocumentBrief } from "@/lib/analysis/schemas";
 const brief: DocumentBrief = {
   documentType: "Rent agreement",
   parties: ["Landlord", "Tenant"],
-  summary: [{ text: "Eleven month tenancy.", clauseIds: ["c1", "c9"] }],
+  summary: [{ text: "Eleven month tenancy.", clauseIds: ["c1", "c9"], confidence: "high" }],
   keyTerms: [
     { term: "Lock-in", meaning: "Cannot leave early.", clauseId: "c2" },
     { term: "Ghost", meaning: "Not real.", clauseId: "c99" },
