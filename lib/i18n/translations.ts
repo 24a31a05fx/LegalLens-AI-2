@@ -222,6 +222,8 @@ const en = {
   draftError: "Could not generate draft. Please try again.",
   offlineNotice:
     "You are currently offline. Analysis and AI features require an active internet connection.",
+  crossReferenceNotice:
+    "This document was long enough to be analyzed in sections. References to terms defined far from where they\u2019re used may not be fully captured \u2014 double-check definitions against the original document.",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -441,6 +443,8 @@ const hi = {
   draftError: "ड्राफ्ट तैयार नहीं किया जा सका। कृपया पुनः प्रयास करें।",
   offlineNotice:
     "आप वर्तमान में ऑफ़लाइन हैं। विश्लेषण और एआई सुविधाओं के लिए सक्रिय इंटरनेट कनेक्शन आवश्यक है।",
+  crossReferenceNotice:
+    "इस दस्तावेज़ का विश्लेषण लंबाई के कारण भागों में किया गया था। दूर परिभाषित शब्दों के संदर्भ पूरी तरह से शामिल नहीं हो सकते हैं — मूल दस्तावेज़ से परिभाषाओं की दोबारा जाँच करें।",
 } as const satisfies Record<TranslationKey, string>;
 
 export const translations: Record<Locale, Record<TranslationKey, string>> = { en, hi };

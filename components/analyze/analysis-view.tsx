@@ -103,6 +103,14 @@ export function AnalysisView({
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_14rem]">
         <div className="flex flex-col gap-10">
           <Section id="summary" title={t("sectionSummary")}>
+            {result.crossReferenceLimitation ? (
+              <div
+                role="note"
+                className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+              >
+                {t("crossReferenceNotice")}
+              </div>
+            ) : null}
             <ul className="flex list-disc flex-col gap-2 pl-5">
               {brief.summary.map((point, index) => (
                 <li key={index}>

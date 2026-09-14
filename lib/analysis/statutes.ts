@@ -36,20 +36,29 @@ function chooseLookups(risks: Risk[], maxLookups: number): Set<number> {
   );
 }
 
+export interface AttachStatutesResult {
+  risks: RiskWithStatute[];
+  lookupsUsed: number;
+}
+
 export async function attachStatutes(
   risks: Risk[],
   client: IndiaCodeClient,
   options: StatuteOptions,
-): Promise<RiskWithStatute[]> {
+): Promise<AttachStatutesResult> {
   const chosen = chooseLookups(risks, options.maxLookups ?? LIMITS.MAX_STATUTE_LOOKUPS);
   const hints = options.hints ?? [];
-  return Promise.all(
+  const withStatutes = await Promise.all(
     risks.map(async (risk, index) => {
       if (!chosen.has(index)) return { ...risk, statute: null };
       const query = (risk.statuteQuery as string).trim();
       return { ...risk, statute: await lookup(client, query, options, hints) };
     }),
   );
+  return {
+    risks: withStatutes,
+    lookupsUsed: chosen.size,
+  };
 }
 
 /**

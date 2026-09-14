@@ -196,6 +196,8 @@ export interface AnalysisResult {
   /** Citations the model produced that pointed at clauses that do not exist. */
   droppedCitations: number;
   model: string;
+  lookupsUsed?: number;
+  crossReferenceLimitation?: boolean;
 }
 
 export const MANDATORY_DRAFT_DISCLAIMER =

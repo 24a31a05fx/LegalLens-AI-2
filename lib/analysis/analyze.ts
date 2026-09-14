@@ -20,6 +20,8 @@ export interface AnalyzeInput {
   locale: Locale;
   /** The user's state, used to prefer local legislation in statute lookups. */
   state: IndianState | null;
+  /** Maximum statute lookups to perform for this analysis. Defaults to LIMITS.MAX_STATUTE_LOOKUPS. */
+  maxStatuteLookups?: number;
 }
 
 export interface AnalyzeDeps {
@@ -56,16 +58,18 @@ export async function analyzeDocument(
 
   const validIds = new Set(input.document.clauses.map((clause) => clause.id));
   const { brief, dropped } = verifyCitations(value, validIds);
-  const risks = await attachStatutes(brief.risks, deps.statutes, {
+  const { risks, lookupsUsed } = await attachStatutes(brief.risks, deps.statutes, {
     state: input.state,
     hints: domainHints(brief.documentType),
     centralAct: centralActFor(brief.documentType),
+    maxLookups: input.maxStatuteLookups,
   });
 
   return {
     brief: { ...brief, risks },
     droppedCitations: dropped,
     model: `${model.provider}/${model.id}`,
+    lookupsUsed,
   };
 }
 
@@ -81,16 +85,57 @@ async function processChunks(
 ): Promise<AnalysisResult[]> {
   const startTime = Date.now();
   const results: AnalysisResult[] = [];
+  let remainingLookups = input.maxStatuteLookups ?? LIMITS.MAX_STATUTE_LOOKUPS;
 
   for (const chunk of chunks) {
     if (Date.now() - startTime >= AI_DEADLINE_MS) {
       break;
     }
-    const result = await analyzeDocument({ ...input, document: chunk.document }, deps);
+    const result = await analyzeDocument(
+      { ...input, document: chunk.document, maxStatuteLookups: remainingLookups },
+      deps,
+    );
+    remainingLookups = Math.max(0, remainingLookups - (result.lookupsUsed as number));
     results.push(result);
   }
 
   return results;
+}
+
+function resolveLimits(options?: ChunkOptions): { maxChars: number; targetChars: number } {
+  return {
+    maxChars: options?.maxDocumentChars ?? LIMITS.MAX_DOCUMENT_CHARS,
+    targetChars: options?.chunkTargetChars ?? LIMITS.CHUNK_TARGET_CHARS,
+  };
+}
+
+function reconcileMergedResults(results: AnalysisResult[]): AnalysisResult {
+  const merged = mergeResults(results);
+  const crossInconsistencies = detectCrossChunkInconsistencies(results);
+  if (crossInconsistencies.length > 0) {
+    merged.brief.inconsistencies = mergeInconsistenciesList(
+      merged.brief.inconsistencies,
+      crossInconsistencies,
+    );
+  }
+  return merged;
+}
+
+function finalizeMergedResult(
+  merged: AnalysisResult,
+  fullDocument: ParsedDocument,
+  hasLimitation: boolean,
+): AnalysisResult {
+  const validIds = new Set(fullDocument.clauses.map((clause) => clause.id));
+  const { brief: verifiedBrief, dropped } = verifyCitations(merged.brief, validIds);
+
+  return {
+    brief: { ...verifiedBrief, risks: merged.brief.risks },
+    droppedCitations: merged.droppedCitations + dropped,
+    model: merged.model,
+    lookupsUsed: merged.lookupsUsed,
+    ...(hasLimitation ? { crossReferenceLimitation: true } : {}),
+  };
 }
 
 /**
@@ -107,16 +152,14 @@ export async function analyzeDocumentChunked(
   deps: AnalyzeDeps,
   options?: ChunkOptions,
 ): Promise<AnalysisResult> {
-  const maxDocChars = options?.maxDocumentChars ?? LIMITS.MAX_DOCUMENT_CHARS;
-  const targetChars = options?.chunkTargetChars ?? LIMITS.CHUNK_TARGET_CHARS;
-
-  if (input.document.charCount <= maxDocChars) {
+  const { maxChars, targetChars } = resolveLimits(options);
+  if (input.document.charCount <= maxChars) {
     return analyzeDocument(input, deps);
   }
 
   const chunks = chunkDocument(input.document, targetChars);
   const firstChunk = chunks[0];
-  if (chunks.length <= 1 || !firstChunk) {
+  if (!firstChunk || chunks.length <= 1) {
     return analyzeDocument(input, deps);
   }
 
@@ -125,21 +168,9 @@ export async function analyzeDocumentChunked(
     return analyzeDocument({ ...input, document: firstChunk.document }, deps);
   }
 
-  const merged = mergeResults(results);
-  const crossInconsistencies = detectCrossChunkInconsistencies(results);
-  if (crossInconsistencies.length > 0) {
-    merged.brief.inconsistencies = mergeInconsistenciesList(
-      merged.brief.inconsistencies,
-      crossInconsistencies,
-    );
-  }
+  const merged = reconcileMergedResults(results);
+  const hasLimitation =
+    chunks.some((c) => c.crossReferenceLimitation) || Boolean(merged.crossReferenceLimitation);
 
-  const validIds = new Set(input.document.clauses.map((clause) => clause.id));
-  const { brief: verifiedBrief, dropped } = verifyCitations(merged.brief, validIds);
-
-  return {
-    brief: { ...verifiedBrief, risks: merged.brief.risks },
-    droppedCitations: merged.droppedCitations + dropped,
-    model: merged.model,
-  };
+  return finalizeMergedResult(merged, input.document, hasLimitation);
 }

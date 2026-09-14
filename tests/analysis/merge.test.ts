@@ -296,4 +296,37 @@ describe("mergeResults", () => {
     expect(merged).toHaveLength(2);
     expect(merged.map((i) => i.description)).toEqual(["Inconsistency 1", "Inconsistency 2"]);
   });
+
+  it("ensures a definition clause injected into multiple chunks appears exactly once in the merged summary", () => {
+    const r1 = fakeResult({
+      summary: [
+        { text: "Definitions are established in clause 1.", clauseIds: ["c1"], confidence: "high" },
+      ],
+    });
+    const r2 = fakeResult({
+      summary: [
+        { text: "Referenced definitions context.", clauseIds: ["c1"], confidence: "high" },
+        { text: "Operational obligations in clause 2.", clauseIds: ["c2"], confidence: "high" },
+      ],
+    });
+    const r3 = fakeResult({
+      summary: [
+        { text: "Definitions context re-injected.", clauseIds: ["c1"], confidence: "high" },
+        { text: "Termination provisions in clause 3.", clauseIds: ["c3"], confidence: "high" },
+      ],
+    });
+
+    const merged = mergeResults([r1, r2, r3]);
+    const c1Entries = merged.brief.summary.filter((s) => s.clauseIds.includes("c1"));
+    expect(c1Entries).toHaveLength(1);
+    expect(c1Entries[0]?.text).toBe("Definitions are established in clause 1.");
+    expect(merged.brief.summary).toHaveLength(3);
+  });
+
+  it("propagates crossReferenceLimitation when present in any chunk result", () => {
+    const r1 = fakeResult();
+    const r2 = { ...fakeResult(), crossReferenceLimitation: true };
+    const merged = mergeResults([r1, r2]);
+    expect(merged.crossReferenceLimitation).toBe(true);
+  });
 });

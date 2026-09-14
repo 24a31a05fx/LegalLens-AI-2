@@ -40,17 +40,23 @@ function mergeParties(results: AnalysisResult[]): string[] {
 }
 
 function mergeSummary(results: AnalysisResult[]): SummaryPoint[] {
-  const seen = new Set<string>();
+  const seenText = new Set<string>();
+  const seenClauses = new Set<string>();
   const points: SummaryPoint[] = [];
-  for (const r of results) {
-    for (const pt of r.brief.summary) {
-      const key = pt.text.toLowerCase().trim();
-      if (!seen.has(key)) {
-        seen.add(key);
-        points.push(pt);
-      }
-    }
+  const allPoints = results.flatMap((r) => r.brief.summary);
+
+  for (const pt of allPoints) {
+    const textKey = pt.text.toLowerCase().trim();
+    const isRedundant =
+      seenText.has(textKey) ||
+      (pt.clauseIds.length > 0 && pt.clauseIds.every((id) => seenClauses.has(id)));
+    if (isRedundant) continue;
+
+    seenText.add(textKey);
+    pt.clauseIds.forEach((id) => seenClauses.add(id));
+    points.push(pt);
   }
+
   return points.slice(0, 8);
 }
 
@@ -155,6 +161,7 @@ export function mergeResults(results: AnalysisResult[]): AnalysisResult {
   }
 
   const droppedCitations = results.reduce((sum, r) => sum + r.droppedCitations, 0);
+  const lookupsUsed = results.reduce((sum, r) => sum + (r.lookupsUsed ?? 0), 0);
   const inconsistencies = results.flatMap((r) => r.brief.inconsistencies);
 
   const brief: Omit<DocumentBrief, "risks"> & { risks: RiskWithStatute[] } = {
@@ -179,9 +186,13 @@ export function mergeResults(results: AnalysisResult[]): AnalysisResult {
     ),
   };
 
+  const crossReferenceLimitation = results.some((r) => r.crossReferenceLimitation);
+
   return {
     brief,
     droppedCitations,
     model: first.model,
+    lookupsUsed,
+    ...(crossReferenceLimitation ? { crossReferenceLimitation: true } : {}),
   };
 }

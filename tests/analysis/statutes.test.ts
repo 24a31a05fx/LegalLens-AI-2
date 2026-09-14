@@ -25,11 +25,12 @@ describe("attachStatutes", () => {
       search: vi.fn(async () => [hit]),
       getSection: vi.fn(),
     };
-    const result = await attachStatutes(
+    const { risks: result, lookupsUsed } = await attachStatutes(
       [risk(1, "penalty clause"), risk(2, null), risk(3, "  ")],
       client,
       { state: null },
     );
+    expect(lookupsUsed).toBe(1);
     expect(result[0]?.statute).toEqual({
       act: hit.act,
       title: hit.title,
@@ -51,7 +52,9 @@ describe("attachStatutes", () => {
       search: vi.fn(async (query: string) => (query.endsWith("Kerala") ? [own] : [hit])),
       getSection: vi.fn(),
     };
-    const [first] = await attachStatutes([risk(1, "rent control")], client, { state: "Kerala" });
+    const {
+      risks: [first],
+    } = await attachStatutes([risk(1, "rent control")], client, { state: "Kerala" });
     expect(first?.statute?.act).toBe(own.act);
     expect(client.search).toHaveBeenCalledWith("rent control Kerala", 10);
 
@@ -59,7 +62,9 @@ describe("attachStatutes", () => {
       search: vi.fn(async () => [hit]),
       getSection: vi.fn(),
     };
-    const [second] = await attachStatutes([risk(1, "penalty")], central, { state: "Kerala" });
+    const {
+      risks: [second],
+    } = await attachStatutes([risk(1, "penalty")], central, { state: "Kerala" });
     expect(second?.statute?.act).toBe(hit.act);
     expect(central.search).toHaveBeenCalledTimes(1);
 
@@ -67,7 +72,9 @@ describe("attachStatutes", () => {
       search: vi.fn(async (query: string) => (query.endsWith("Kerala") ? [] : [hit])),
       getSection: vi.fn(),
     };
-    const [third] = await attachStatutes([risk(1, "penalty")], empty, { state: "Kerala" });
+    const {
+      risks: [third],
+    } = await attachStatutes([risk(1, "penalty")], empty, { state: "Kerala" });
     expect(third?.statute?.act).toBe(hit.act);
     expect(empty.search).toHaveBeenCalledTimes(2);
   });
@@ -81,7 +88,9 @@ describe("attachStatutes", () => {
       ),
       getSection: vi.fn(),
     };
-    const [risk1] = await attachStatutes([risk(1, "security deposit")], client, {
+    const {
+      risks: [risk1],
+    } = await attachStatutes([risk(1, "security deposit")], client, {
       state: "Karnataka",
       centralAct: "Transfer of Property Act",
     });
@@ -92,11 +101,16 @@ describe("attachStatutes", () => {
 
   it("caps the number of lookups per analysis", async () => {
     const client: IndiaCodeClient = { search: vi.fn(async () => [hit]), getSection: vi.fn() };
-    const result = await attachStatutes([risk(1, "a"), risk(2, "b"), risk(3, "c")], client, {
-      state: null,
-      maxLookups: 2,
-    });
+    const { risks: result, lookupsUsed } = await attachStatutes(
+      [risk(1, "a"), risk(2, "b"), risk(3, "c")],
+      client,
+      {
+        state: null,
+        maxLookups: 2,
+      },
+    );
     expect(result.map((r) => r.statute !== null)).toEqual([true, true, false]);
+    expect(lookupsUsed).toBe(2);
   });
 
   it("spends the budget on the most serious risks first, keeping output order", async () => {
@@ -106,8 +120,12 @@ describe("attachStatutes", () => {
       { ...risk(2, "b"), severity: "high" as const },
       { ...risk(3, "c"), severity: "medium" as const },
     ];
-    const result = await attachStatutes(risks, client, { state: null, maxLookups: 2 });
+    const { risks: result, lookupsUsed } = await attachStatutes(risks, client, {
+      state: null,
+      maxLookups: 2,
+    });
     expect(result.map((r) => r.statute !== null)).toEqual([false, true, true]);
+    expect(lookupsUsed).toBe(2);
   });
 
   it("tolerates empty results and failed lookups", async () => {
@@ -116,8 +134,13 @@ describe("attachStatutes", () => {
       search: vi.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("down")),
       getSection: vi.fn(),
     };
-    const result = await attachStatutes([risk(1, "a"), risk(2, "b")], client, { state: null });
+    const { risks: result, lookupsUsed } = await attachStatutes(
+      [risk(1, "a"), risk(2, "b")],
+      client,
+      { state: null },
+    );
     expect(result.map((r) => r.statute)).toEqual([null, null]);
+    expect(lookupsUsed).toBe(2);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });

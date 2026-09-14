@@ -124,6 +124,44 @@ describe("AnalysisView", () => {
     expect(note).toHaveTextContent("Double-check this with a lawyer.");
     expect(screen.getAllByRole("note")).toHaveLength(1);
   });
+
+  it("renders the cross-reference notice when crossReferenceLimitation is present, and omits it when absent", () => {
+    const { unmount } = renderWithLocale(
+      <AnalysisView
+        document={FIXTURE_DOCUMENT}
+        jurisdiction={{ state: null, basis: "none" }}
+        result={{
+          ...FIXTURE_RESULT,
+          crossReferenceLimitation: true,
+        }}
+        documentText="doc"
+        state=""
+        today="2026-09-13"
+      />,
+    );
+    expect(
+      screen.getByText(/This document was long enough to be analyzed in sections/),
+    ).toBeInTheDocument();
+
+    unmount();
+
+    renderWithLocale(
+      <AnalysisView
+        document={FIXTURE_DOCUMENT}
+        jurisdiction={{ state: null, basis: "none" }}
+        result={{
+          ...FIXTURE_RESULT,
+          crossReferenceLimitation: false,
+        }}
+        documentText="doc"
+        state=""
+        today="2026-09-13"
+      />,
+    );
+    expect(
+      screen.queryByText(/This document was long enough to be analyzed in sections/),
+    ).toBeNull();
+  });
 });
 
 describe("Timeline", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chunkDocument } from "@/lib/analysis/chunk";
+import { chunkDocument, isDefinitionClause } from "@/lib/analysis/chunk";
+import { renderForModel } from "@/lib/document/segment";
 import type { ParsedDocument } from "@/lib/document/types";
 
 function createDoc(
@@ -97,5 +98,104 @@ describe("chunkDocument", () => {
     const chunks = chunkDocument(doc, 10);
     expect(chunks[0]?.document.wordCount).toBe(0);
     expect(chunks[1]?.document.wordCount).toBe(2);
+  });
+
+  it("prepends definition clause from chunk 1 into chunk 3 rendered context", () => {
+    const doc = createDoc([
+      {
+        id: "c1",
+        heading: null,
+        text: '"Term" means X.',
+      },
+      {
+        id: "c1b",
+        heading: "Interpretation",
+        text: '"Other" means Y.',
+      },
+      {
+        id: "c2",
+        heading: "2. Middle clause",
+        text: "M".repeat(290),
+      },
+      {
+        id: "c3",
+        heading: "3. Later clause",
+        text: "Refers to Term in practice.",
+      },
+    ]);
+
+    const chunks = chunkDocument(doc, 300);
+    expect(chunks).toHaveLength(3);
+
+    const chunk3 = chunks[2];
+    expect(chunk3).toBeDefined();
+    if (!chunk3) throw new Error("Missing chunk 3");
+
+    const renderedContext = renderForModel(chunk3.document);
+    expect(renderedContext).toContain('"Term" means X.');
+    expect(renderedContext).toContain("Referenced definitions (for context only)\n");
+    expect(renderedContext).toContain("Referenced definitions (for context only): Interpretation");
+    expect(renderedContext).toContain("Refers to Term in practice.");
+    expect(chunk3.clauses.map((c) => c.id)).toEqual(["c3"]);
+    expect(chunk3.crossReferenceLimitation).toBeUndefined();
+  });
+
+  it("sets crossReferenceLimitation flag when injecting definitions exceeds budget (Option B fallback)", () => {
+    const doc = createDoc([
+      {
+        id: "c1",
+        heading: "Definitions",
+        text: '"LengthyDefinedTerm" means an excessively long definition that easily exceeds budget.',
+      },
+      {
+        id: "c2",
+        heading: "Operation",
+        text: "Operational rules and performance commitments.",
+      },
+    ]);
+
+    const chunks = chunkDocument(doc, 100);
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0]?.crossReferenceLimitation).toBe(true);
+    expect(chunks[1]?.crossReferenceLimitation).toBe(true);
+
+    const chunk2 = chunks[1];
+    if (!chunk2) throw new Error("Missing chunk 2");
+    const renderedChunk2 = renderForModel(chunk2.document);
+    expect(renderedChunk2).not.toContain("Referenced definitions (for context only)");
+    expect(chunk2.document.clauses.map((c) => c.id)).toEqual(["c2"]);
+  });
+
+  it("detects definition clauses using isDefinitionClause", () => {
+    expect(
+      isDefinitionClause({ id: "c1", index: 0, heading: "Definitions", text: "Some text" }),
+    ).toBe(true);
+    expect(
+      isDefinitionClause({ id: "c2", index: 1, heading: "Interpretation", text: "Some text" }),
+    ).toBe(true);
+    expect(
+      isDefinitionClause({
+        id: "c3",
+        index: 2,
+        heading: null,
+        text: '"Premises" shall mean the flat 101.',
+      }),
+    ).toBe(true);
+    expect(
+      isDefinitionClause({
+        id: "c4",
+        index: 3,
+        heading: null,
+        text: "Deposit refers to security funds.",
+      }),
+    ).toBe(true);
+    expect(
+      isDefinitionClause({
+        id: "c5",
+        index: 4,
+        heading: "General",
+        text: "The tenant must keep premises clean.",
+      }),
+    ).toBe(false);
   });
 });

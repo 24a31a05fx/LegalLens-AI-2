@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LanguageModel } from "ai";
 import { analyzeDocument, analyzeDocumentChunked } from "@/lib/analysis/analyze";
-import { AI_DEADLINE_MS } from "@/lib/constants";
+import { AI_DEADLINE_MS, LIMITS } from "@/lib/constants";
 import { analysisSystemPrompt, analysisUserPrompt } from "@/lib/analysis/prompts";
 import type { DocumentBriefWire } from "@/lib/analysis/schemas";
 import { segmentDocument } from "@/lib/document/segment";
@@ -189,6 +189,105 @@ describe("analyzeDocumentChunked", () => {
 
     expect(result.brief.documentType).toBe("Rent agreement");
     nowSpy.mockRestore();
+  });
+
+  it("threads statute lookup budget across chunks and caps lookups at LIMITS.MAX_STATUTE_LOOKUPS", async () => {
+    const doc3 = segmentDocument(
+      "1. Clause One\nFirst clause text.\n\n2. Clause Two\nSecond clause text.\n\n3. Clause Three\nThird clause text.",
+    );
+    const mockStatutesSearch = vi.fn(async () => [
+      {
+        ref: "act/1",
+        title: "Section Title",
+        act: "Central Act, 2000",
+        snippet: "...",
+        url: "https://example.com",
+      },
+    ]);
+    const mockStatutes: IndiaCodeClient = {
+      search: mockStatutesSearch,
+      getSection: vi.fn(),
+    };
+
+    const makeRisks = (prefix: string, clauseId: string) => [
+      {
+        title: `${prefix} Risk 1`,
+        severity: "high" as const,
+        clauseId,
+        explanation: "Risk 1 explanation",
+        statuteQuery: `${prefix} query 1`,
+      },
+      {
+        title: `${prefix} Risk 2`,
+        severity: "medium" as const,
+        clauseId,
+        explanation: "Risk 2 explanation",
+        statuteQuery: `${prefix} query 2`,
+      },
+      {
+        title: `${prefix} Risk 3`,
+        severity: "low" as const,
+        clauseId,
+        explanation: "Risk 3 explanation",
+        statuteQuery: `${prefix} query 3`,
+      },
+    ];
+
+    let chunkIdx = 0;
+    const generate = vi.fn(async () => {
+      chunkIdx++;
+      const cid = `c${chunkIdx}`;
+      return {
+        output: {
+          ...generated,
+          summary: [{ text: `Summary ${chunkIdx}`, clauseIds: [cid], confidence: "high" }],
+          risks: makeRisks(`Chunk${chunkIdx}`, cid),
+        },
+      };
+    }) as never;
+
+    const result = await analyzeDocumentChunked(
+      { document: doc3, situation: "", locale: "en", state: null },
+      {
+        factory: () => ({ modelId: "m" }) as unknown as LanguageModel,
+        env: { GOOGLE_GENERATIVE_AI_API_KEY: "g" },
+        statutes: mockStatutes,
+        generate,
+      },
+      { maxDocumentChars: 10, chunkTargetChars: 20 },
+    );
+
+    expect(generate).toHaveBeenCalledTimes(3);
+    expect(mockStatutesSearch).toHaveBeenCalledTimes(LIMITS.MAX_STATUTE_LOOKUPS);
+    expect(result.lookupsUsed).toBe(LIMITS.MAX_STATUTE_LOOKUPS);
+
+    const chunk3Risks = result.brief.risks.filter((r) => r.clauseId === "c3");
+    expect(chunk3Risks.length).toBeGreaterThan(0);
+    for (const r of chunk3Risks) {
+      expect(r.statute).toBeNull();
+    }
+
+    const chunk1Risks = result.brief.risks.filter((r) => r.clauseId === "c1");
+    expect(chunk1Risks.length).toBeGreaterThan(0);
+    expect(chunk1Risks[0]?.statute).not.toBeNull();
+  });
+
+  it("attaches crossReferenceLimitation flag when definition clauses exceed chunk budget", async () => {
+    const longDefDoc = segmentDocument(
+      '1. Definitions\n"ExcessivelyLongTerm" means an excessively long definition that exceeds the character threshold budget.\n\n2. Clause Two\nSecond clause text.',
+    );
+    const generate = vi.fn(async () => ({ output: generated })) as never;
+    const result = await analyzeDocumentChunked(
+      { document: longDefDoc, situation: "", locale: "en", state: null },
+      {
+        factory: () => ({ modelId: "m" }) as unknown as LanguageModel,
+        env: { GOOGLE_GENERATIVE_AI_API_KEY: "g" },
+        statutes,
+        generate,
+      },
+      { maxDocumentChars: 10, chunkTargetChars: 50 },
+    );
+    expect(result.crossReferenceLimitation).toBe(true);
   });
 });
 
