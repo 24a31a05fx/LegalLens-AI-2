@@ -50,7 +50,48 @@ describe("assertSameOrigin", () => {
     ).toThrow("forbidden_origin");
   });
 
-  it("respects x-forwarded-proto and x-forwarded-host when verifying origin", () => {
+  it("does not allow forged X-Forwarded-Host to influence expected origin in direct/untrusted deployment", () => {
+    const forgedHostReq = new Request("https://app.example/api/x", {
+      method: "POST",
+      headers: {
+        origin: "https://attacker.example",
+        "x-forwarded-host": "attacker.example",
+        host: "app.example",
+      },
+    });
+    expect(() => assertSameOrigin(forgedHostReq, { trustProxyHops: 0 })).toThrow(
+      "forbidden_origin",
+    );
+  });
+
+  it("does not allow forged X-Forwarded-Proto to influence expected origin in direct/untrusted deployment", () => {
+    const forgedProtoReq = new Request("https://app.example/api/x", {
+      method: "POST",
+      headers: {
+        origin: "http://app.example",
+        "x-forwarded-proto": "http",
+        host: "app.example",
+      },
+    });
+    expect(() => assertSameOrigin(forgedProtoReq, { trustProxyHops: 0 })).toThrow(
+      "forbidden_origin",
+    );
+  });
+
+  it("rejects request when Sec-Fetch-Site is missing and forged forwarding headers do not match actual origin", () => {
+    const forgedHeadersReq = new Request("https://app.example/api/x", {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example",
+        "x-forwarded-host": "evil.example",
+        "x-forwarded-proto": "https",
+        host: "app.example",
+      },
+    });
+    expect(() => assertSameOrigin(forgedHeadersReq)).toThrow("forbidden_origin");
+  });
+
+  it("respects valid forwarded headers when trusted reverse proxy is configured", () => {
     const proxiedReq = new Request("http://internal-host/api/x", {
       method: "POST",
       headers: {
@@ -59,9 +100,17 @@ describe("assertSameOrigin", () => {
         "x-forwarded-host": "custom.example",
       },
     });
-    expect(() => assertSameOrigin(proxiedReq)).not.toThrow();
+    expect(() => assertSameOrigin(proxiedReq, { trustProxyHops: 1 })).not.toThrow();
 
-    // Mismatched proto with forwarded headers
+    const prevHops = process.env.TRUST_PROXY_HOPS;
+    process.env.TRUST_PROXY_HOPS = "1";
+    try {
+      expect(() => assertSameOrigin(proxiedReq)).not.toThrow();
+    } finally {
+      if (prevHops === undefined) delete process.env.TRUST_PROXY_HOPS;
+      else process.env.TRUST_PROXY_HOPS = prevHops;
+    }
+
     const wrongProtoReq = new Request("http://internal-host/api/x", {
       method: "POST",
       headers: {
@@ -70,7 +119,32 @@ describe("assertSameOrigin", () => {
         "x-forwarded-host": "custom.example",
       },
     });
-    expect(() => assertSameOrigin(wrongProtoReq)).toThrow("forbidden_origin");
+    expect(() => assertSameOrigin(wrongProtoReq, { trustProxyHops: 1 })).toThrow(
+      "forbidden_origin",
+    );
+  });
+
+  it("respects valid forwarded headers under Vercel/platform configuration", () => {
+    const proxiedReq = new Request("http://internal-host/api/x", {
+      method: "POST",
+      headers: {
+        origin: "https://custom.example",
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "custom.example",
+      },
+    });
+    expect(() =>
+      assertSameOrigin(proxiedReq, { trustedPlatformHeader: "x-real-ip" }),
+    ).not.toThrow();
+
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = "1";
+    try {
+      expect(() => assertSameOrigin(proxiedReq)).not.toThrow();
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
   });
 
   it("falls back to host header when x-forwarded-host is absent", () => {

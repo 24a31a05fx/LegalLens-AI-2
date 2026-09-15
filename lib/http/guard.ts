@@ -28,12 +28,38 @@ function parseUrlSafe(raw: string | null): URL | null {
   }
 }
 
-function getExpectedOrigin(request: Request, reqUrl: URL) {
+export interface ClientAddressOptions {
+  trustedPlatformHeader?: string;
+  trustProxyHops?: number;
+}
+
+export type DeploymentOptions = ClientAddressOptions;
+
+function getDeploymentOptions(): ClientAddressOptions {
+  const trustedPlatformHeader =
+    process.env.TRUSTED_PLATFORM_HEADER || (process.env.VERCEL === "1" ? "x-real-ip" : undefined);
+  let trustProxyHops = 0;
+  if (process.env.TRUST_PROXY_HOPS) {
+    const parsed = parseInt(process.env.TRUST_PROXY_HOPS, 10);
+    trustProxyHops = Number.isNaN(parsed) || parsed < 0 ? 0 : parsed;
+  } else if (process.env.TRUSTED_PROXY === "true" || process.env.TRUST_PROXY === "true") {
+    trustProxyHops = 1;
+  }
+  return { trustedPlatformHeader, trustProxyHops };
+}
+
+function getExpectedOrigin(request: Request, reqUrl: URL, options?: ClientAddressOptions) {
+  const opts = options ?? getDeploymentOptions();
+  const trustForwarded = Boolean(
+    opts.trustedPlatformHeader || (opts.trustProxyHops && opts.trustProxyHops > 0),
+  );
+
   const proto = (
-    request.headers.get("x-forwarded-proto") || reqUrl.protocol.replace(/:$/, "")
+    (trustForwarded ? request.headers.get("x-forwarded-proto") : null) ||
+    reqUrl.protocol.replace(/:$/, "")
   ).toLowerCase();
   const host = (
-    request.headers.get("x-forwarded-host") ||
+    (trustForwarded ? request.headers.get("x-forwarded-host") : null) ||
     request.headers.get("host") ||
     reqUrl.host
   ).toLowerCase();
@@ -41,7 +67,7 @@ function getExpectedOrigin(request: Request, reqUrl: URL) {
 }
 
 /** Only browsers on this site may call the API. */
-export function assertSameOrigin(request: Request): void {
+export function assertSameOrigin(request: Request, options?: ClientAddressOptions): void {
   const site = request.headers.get("sec-fetch-site");
   if (site === "same-origin" || site === "none") return;
   if (site) throw new HttpError(403, "forbidden_origin");
@@ -50,7 +76,7 @@ export function assertSameOrigin(request: Request): void {
   const reqUrl = parseUrlSafe(request.url);
   if (!originUrl || !reqUrl) throw new HttpError(403, "forbidden_origin");
 
-  const expected = getExpectedOrigin(request, reqUrl);
+  const expected = getExpectedOrigin(request, reqUrl, options);
   const originProto = originUrl.protocol.replace(/:$/, "").toLowerCase();
   const originHost = originUrl.host.toLowerCase();
 
@@ -134,24 +160,6 @@ export function isValidIpv6(ip: string): boolean {
 
 export function isValidIp(ip: string): boolean {
   return isValidIpv4(ip) || isValidIpv6(ip);
-}
-
-export interface ClientAddressOptions {
-  trustedPlatformHeader?: string;
-  trustProxyHops?: number;
-}
-
-function getDeploymentOptions(): ClientAddressOptions {
-  const trustedPlatformHeader =
-    process.env.TRUSTED_PLATFORM_HEADER || (process.env.VERCEL === "1" ? "x-real-ip" : undefined);
-  let trustProxyHops = 0;
-  if (process.env.TRUST_PROXY_HOPS) {
-    const parsed = parseInt(process.env.TRUST_PROXY_HOPS, 10);
-    trustProxyHops = Number.isNaN(parsed) || parsed < 0 ? 0 : parsed;
-  } else if (process.env.TRUSTED_PROXY === "true" || process.env.TRUST_PROXY === "true") {
-    trustProxyHops = 1;
-  }
-  return { trustedPlatformHeader, trustProxyHops };
 }
 
 function extractProxyHop(xff: string | null, hops: number): string | null {

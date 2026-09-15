@@ -1,12 +1,21 @@
 import { AiUnavailableError } from "@/lib/ai/client";
 import { PdfError } from "@/lib/document/pdf";
-import { HttpError, assertSameOrigin, clientAddress } from "@/lib/http/guard";
+import {
+  HttpError,
+  assertSameOrigin,
+  clientAddress,
+  type ClientAddressOptions,
+} from "@/lib/http/guard";
 import type { RateLimiter } from "@/lib/http/rate-limit";
 
 /** Checks every AI-backed route runs before doing any work. */
-export function guardAiRequest(request: Request, limiter: RateLimiter): void {
-  assertSameOrigin(request);
-  const addr = clientAddress(request);
+export function guardAiRequest(
+  request: Request,
+  limiter: RateLimiter,
+  options?: ClientAddressOptions,
+): void {
+  assertSameOrigin(request, options);
+  const addr = clientAddress(request, options);
   if (!limiter.allow(addr)) {
     const retryAfter = limiter.retryAfterSeconds(addr);
     throw new HttpError(429, "rate_limited", "Too many requests. Please wait a minute.", {

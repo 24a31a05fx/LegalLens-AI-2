@@ -2,7 +2,7 @@
 
 **Intelligent Legal Document Analysis & Clause Intelligence**
 
-[![CI](https://github.com/24a31a05fx/legallens-ai-5fx/actions/workflows/ci.yml/badge.svg)](https://github.com/24a31a05fx/legallens-ai-5fx/actions/workflows/ci.yml)
+[![CI](https://github.com/24a31a05fx/LegalLens-AI-2/actions/workflows/ci.yml/badge.svg)](https://github.com/24a31a05fx/LegalLens-AI-2/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](TESTING.md)
 [![Accessibility](https://img.shields.io/badge/accessibility-WCAG%202.2%20AA%20Target-blue.svg)](ACCESSIBILITY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -210,7 +210,7 @@ All API endpoints pass through strict HTTP guards (`lib/http/guard.ts`) enforcin
 1. Clone the repository and navigate to the project directory:
 
    ```bash
-   git clone https://github.com/24a31a05fx/legallens-ai-5fx.git legallens-ai
+   git clone https://github.com/24a31a05fx/LegalLens-AI-2.git legallens-ai
    cd legallens-ai
    ```
 

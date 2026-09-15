@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useT } from "@/components/locale-provider";
 
-export const SOURCE_URL = "https://github.com/24a31a05fx/legallens-ai-5fx";
+export const SOURCE_URL = "https://github.com/24a31a05fx/LegalLens-AI-2";
 
 export function SiteFooter() {
   const t = useT();
