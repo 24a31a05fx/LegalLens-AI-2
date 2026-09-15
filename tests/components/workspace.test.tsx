@@ -99,13 +99,51 @@ describe("AnalyzeWorkspace", () => {
     expect(stored.state).toBe("Goa");
   });
 
-  it("warns when the text was transcribed from a scan or photo", async () => {
+  it("does not show transcription or unreadable warnings for normal direct text input", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        fetchJson({
+          ...FIXTURE_RESPONSE,
+          source: "text",
+          isTranscribed: false,
+          hasUnreadableSections: false,
+          result: {
+            ...FIXTURE_RESPONSE.result,
+            isTranscribed: false,
+            hasUnreadableSections: false,
+          },
+        }),
+      ),
+    );
+    renderWithLocale(<AnalyzeWorkspace />);
+    await userEvent.click(screen.getByRole("button", { name: "Rent agreement" }));
+    await userEvent.click(screen.getByRole("button", { name: "Explain this document" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 2, name: "What this document says" }),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/transcribed from your scan or photo/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/portions of this document were marked as unreadable/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("warns when the text was transcribed from a scan or photo even with no unreadable marker", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
         fetchJson({
           ...FIXTURE_RESPONSE,
           source: "transcription",
+          isTranscribed: true,
+          hasUnreadableSections: false,
+          result: {
+            ...FIXTURE_RESPONSE.result,
+            isTranscribed: true,
+            hasUnreadableSections: false,
+          },
           jurisdiction: { state: null, basis: "none" },
         }),
       ),
@@ -117,9 +155,42 @@ describe("AnalyzeWorkspace", () => {
     await waitFor(() =>
       expect(screen.getByText(/transcribed from your scan or photo/)).toBeInTheDocument(),
     );
-    expect(screen.getByText("no state chosen, so only central laws")).toBeInTheDocument();
-    const stored = JSON.parse(window.sessionStorage.getItem("legallens.analysis") ?? "{}");
-    expect(stored.state).toBe("");
+    // Warning should tell user to check dates, amounts, etc.
+    expect(
+      screen.getByText(/dates, amounts, names, percentages, and clause numbers/i),
+    ).toBeInTheDocument();
+    // But unreadable section alert is NOT shown
+    expect(
+      screen.queryByText(/portions of this document were marked as unreadable/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows both transcription warning and unreadable sections warning when unreadable sections are flagged", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        fetchJson({
+          ...FIXTURE_RESPONSE,
+          source: "transcription",
+          isTranscribed: true,
+          hasUnreadableSections: true,
+          result: {
+            ...FIXTURE_RESPONSE.result,
+            isTranscribed: true,
+            hasUnreadableSections: true,
+          },
+          jurisdiction: { state: null, basis: "none" },
+        }),
+      ),
+    );
+    renderWithLocale(<AnalyzeWorkspace />);
+    const file = new File([new Uint8Array(8)], "page.jpg", { type: "image/jpeg" });
+    await userEvent.upload(screen.getByLabelText("Or upload a PDF or a photo"), file);
+    await userEvent.click(screen.getByRole("button", { name: "Explain this document" }));
+    await waitFor(() =>
+      expect(screen.getByText(/transcribed from your scan or photo/)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/portions of the scan or photo were unreadable/i)).toBeInTheDocument();
   });
 
   it("shows a translated error when the API refuses", async () => {

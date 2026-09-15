@@ -100,6 +100,11 @@ describe("analyzeDocumentChunked", () => {
       { maxDocumentChars: 100_000 },
     );
     expect(result.brief.documentType).toBe("Rent agreement");
+    expect(result.complete).toBe(true);
+    expect(result.chunksProcessed).toBe(1);
+    expect(result.chunksTotal).toBe(1);
+    expect(result.chunksFailed).toBe(0);
+    expect(result.analysisStatus).toBe("complete");
     expect(generate).toHaveBeenCalledTimes(1);
   });
 
@@ -149,6 +154,11 @@ describe("analyzeDocumentChunked", () => {
     );
 
     expect(generate).toHaveBeenCalledTimes(2);
+    expect(result.complete).toBe(true);
+    expect(result.chunksProcessed).toBe(2);
+    expect(result.chunksTotal).toBe(2);
+    expect(result.chunksFailed).toBe(0);
+    expect(result.analysisStatus).toBe("complete");
     expect(result.brief.summary).toHaveLength(2);
     expect(result.brief.inconsistencies.length).toBeGreaterThan(0);
   });
@@ -167,6 +177,11 @@ describe("analyzeDocumentChunked", () => {
       { maxDocumentChars: 5, chunkTargetChars: 5 },
     );
     expect(result.brief.documentType).toBe("Rent agreement");
+    expect(result.complete).toBe(true);
+    expect(result.chunksProcessed).toBe(1);
+    expect(result.chunksTotal).toBe(1);
+    expect(result.chunksFailed).toBe(0);
+    expect(result.analysisStatus).toBe("complete");
     expect(generate).toHaveBeenCalledTimes(1);
   });
 
@@ -188,6 +203,67 @@ describe("analyzeDocumentChunked", () => {
     );
 
     expect(result.brief.documentType).toBe("Rent agreement");
+    expect(result.complete).toBe(false);
+    expect(result.chunksProcessed).toBe(0);
+    expect(result.chunksTotal).toBe(2);
+    expect(result.chunksFailed).toBe(2);
+    expect(result.analysisStatus).toBe("failed");
+    nowSpy.mockRestore();
+  });
+
+  it("marks result as partial when one chunk fails", async () => {
+    let callCount = 0;
+    const generate = vi.fn(async () => {
+      callCount++;
+      if (callCount >= 2) {
+        throw new Error("Model failed on chunk 2");
+      }
+      return { output: generated };
+    }) as never;
+
+    const result = await analyzeDocumentChunked(
+      { document, situation: "", locale: "en", state: null },
+      {
+        factory: () => ({ modelId: "m" }) as unknown as LanguageModel,
+        env: { GOOGLE_GENERATIVE_AI_API_KEY: "g" },
+        statutes,
+        generate,
+      },
+      { maxDocumentChars: 10, chunkTargetChars: 20 },
+    );
+
+    expect(result.complete).toBe(false);
+    expect(result.chunksProcessed).toBe(1);
+    expect(result.chunksTotal).toBe(2);
+    expect(result.chunksFailed).toBe(1);
+    expect(result.analysisStatus).toBe("partial");
+  });
+
+  it("marks result as partial when timeout occurs after first chunk completes", async () => {
+    const generate = vi.fn(async () => ({ output: generated })) as never;
+    const nowSpy = vi.spyOn(Date, "now");
+    // Chunk 1 starts within budget, then chunk 2 sees timeout
+    nowSpy
+      .mockReturnValueOnce(1000) // start time
+      .mockReturnValueOnce(2000) // before chunk 1
+      .mockReturnValueOnce(1000 + AI_DEADLINE_MS + 5000); // before chunk 2
+
+    const result = await analyzeDocumentChunked(
+      { document, situation: "", locale: "en", state: null },
+      {
+        factory: () => ({ modelId: "m" }) as unknown as LanguageModel,
+        env: { GOOGLE_GENERATIVE_AI_API_KEY: "g" },
+        statutes,
+        generate,
+      },
+      { maxDocumentChars: 10, chunkTargetChars: 20 },
+    );
+
+    expect(result.complete).toBe(false);
+    expect(result.chunksProcessed).toBe(1);
+    expect(result.chunksTotal).toBe(2);
+    expect(result.chunksFailed).toBe(1);
+    expect(result.analysisStatus).toBe("partial");
     nowSpy.mockRestore();
   });
 

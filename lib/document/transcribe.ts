@@ -28,6 +28,7 @@ export interface TranscribeDeps {
 export interface Transcription {
   text: string;
   model: string;
+  hasUnreadableSections: boolean;
 }
 
 /** What the model receives with the file. Language is preserved, not translated. */
@@ -81,5 +82,10 @@ export async function transcribeFile(
     { timeoutMs: AI_TRANSCRIBE_TIMEOUT_MS },
   );
   if (value.length < LIMITS.MIN_DOCUMENT_CHARS) return null;
-  return { text: value, model: `${model.provider}/${model.id}` };
+  const hasUnreadableSections = /\[unreadable\]/i.test(value);
+  return {
+    text: value,
+    model: `${model.provider}/${model.id}`,
+    hasUnreadableSections,
+  };
 }

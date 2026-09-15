@@ -73,31 +73,41 @@ describe("POST /api/draft", () => {
   });
 
   it("handles rate limiting with 429 and Retry-After header", async () => {
-    const generate = vi.fn<(...args: unknown[]) => Promise<{ output: NegotiationDraftWire }>>(() =>
-      Promise.resolve({ output: sampleWireDraft }),
-    );
-    setServerDeps(fakeDeps(generate));
+    const prevProxy = process.env.TRUSTED_PROXY;
+    process.env.TRUSTED_PROXY = "true";
+    try {
+      const generate = vi.fn<(...args: unknown[]) => Promise<{ output: NegotiationDraftWire }>>(
+        () => Promise.resolve({ output: sampleWireDraft }),
+      );
+      setServerDeps(fakeDeps(generate));
 
-    // Exhaust rate limit
-    for (let i = 0; i < 30; i++) {
-      aiRateLimiter.allow("9.9.9.9");
+      // Exhaust rate limit
+      for (let i = 0; i < 30; i++) {
+        aiRateLimiter.allow("9.9.9.9");
+      }
+
+      const response = await POST(
+        jsonPost(
+          "/api/draft",
+          {
+            clauseId: "c2",
+            clauseText: "Sample text",
+            riskTitle: "Short notice period",
+            riskExplanation: "Notice too short",
+          },
+          { "x-forwarded-for": "9.9.9.9" },
+        ),
+      );
+
+      expect(response.status).toBe(429);
+      expect(response.headers.get("Retry-After")).toBeDefined();
+    } finally {
+      if (prevProxy === undefined) {
+        delete process.env.TRUSTED_PROXY;
+      } else {
+        process.env.TRUSTED_PROXY = prevProxy;
+      }
     }
-
-    const response = await POST(
-      jsonPost(
-        "/api/draft",
-        {
-          clauseId: "c2",
-          clauseText: "Sample text",
-          riskTitle: "Short notice period",
-          riskExplanation: "Notice too short",
-        },
-        { "x-forwarded-for": "9.9.9.9" },
-      ),
-    );
-
-    expect(response.status).toBe(429);
-    expect(response.headers.get("Retry-After")).toBeDefined();
   });
 
   it("returns 503 when model generation fails across all attempts", async () => {

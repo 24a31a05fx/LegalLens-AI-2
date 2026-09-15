@@ -26,11 +26,15 @@ describe("cleanTranscription", () => {
 });
 
 describe("transcribeFile", () => {
-  it("sends the file to the model with the copy-only instruction and returns the text", async () => {
+  it("sends the file to the model with the copy-only instruction and returns the text with hasUnreadableSections=false", async () => {
     const d = deps(LONG);
     const bytes = new Uint8Array([1, 2, 3]);
     const result = await transcribeFile({ bytes, mediaType: "image/png" }, d);
-    expect(result).toEqual({ text: LONG, model: "google/gemini-3.6-flash" });
+    expect(result).toEqual({
+      text: LONG,
+      model: "google/gemini-3.6-flash",
+      hasUnreadableSections: false,
+    });
     const call = (d.generate as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
       messages: Array<{ content: Array<Record<string, unknown>> }>;
       temperature: number;
@@ -40,6 +44,19 @@ describe("transcribeFile", () => {
       { type: "text", text: TRANSCRIBE_PROMPT },
       { type: "file", data: bytes, mediaType: "image/png" },
     ]);
+  });
+
+  it("detects [unreadable] markers and sets hasUnreadableSections=true", async () => {
+    const textWithUnreadable =
+      "1. Rent\nThe tenant pays [unreadable] on the first of each month.\n\n2. Notice\nOne month.";
+    const d = deps(textWithUnreadable);
+    const bytes = new Uint8Array([1, 2, 3]);
+    const result = await transcribeFile({ bytes, mediaType: "image/png" }, d);
+    expect(result).toEqual({
+      text: textWithUnreadable,
+      model: "google/gemini-3.6-flash",
+      hasUnreadableSections: true,
+    });
   });
 
   it("returns null when the model found nothing document-like", async () => {

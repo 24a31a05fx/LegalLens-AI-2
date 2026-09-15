@@ -61,6 +61,25 @@ describe("POST /api/analyze", () => {
     expect(call.prompt).toContain("tenant");
   });
 
+  it("serves repeated requests from cache without re-running analysis", async () => {
+    const generate = vi.fn<(...args: unknown[]) => Promise<{ output: DocumentBriefWire }>>(() =>
+      Promise.resolve({ output: brief }),
+    );
+    setServerDeps(fakeDeps(generate));
+    const payload = {
+      text: SAMPLE_TEXT,
+      situation: "tenant",
+      locale: "en" as const,
+      state: "Karnataka",
+    };
+    const res1 = await POST(jsonPost("/api/analyze", payload));
+    expect(res1.status).toBe(200);
+
+    const res2 = await POST(jsonPost("/api/analyze", payload));
+    expect(res2.status).toBe(200);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
   it("analyses an uploaded PDF", async () => {
     setServerDeps(fakeDeps(vi.fn(async () => ({ output: brief }))));
     const form = new FormData();
@@ -294,5 +313,55 @@ describe("POST /api/analyze", () => {
     expect(serverDeps()).toBe(first);
     expect(first.env.GOOGLE_GENERATIVE_AI_API_KEY).toBe("g");
     vi.unstubAllEnvs();
+  });
+
+  it("propagates extraction provenance and unreadable section flags for text, pdf, and transcribed uploads", async () => {
+    // 1. Text JSON
+    setServerDeps(fakeDeps(vi.fn(async () => ({ output: brief }))));
+    const textRes = await POST(jsonPost("/api/analyze", { text: SAMPLE_TEXT }));
+    expect(textRes.status).toBe(200);
+    const textBody = await textRes.json();
+    expect(textBody.isTranscribed).toBe(false);
+    expect(textBody.extractionSource).toBe("text");
+    expect(textBody.hasUnreadableSections).toBe(false);
+    expect(textBody.result.isTranscribed).toBe(false);
+    expect(textBody.result.extractionSource).toBe("text");
+    expect(textBody.result.hasUnreadableSections).toBe(false);
+
+    // 2. Transcribed scan with no unreadable marker
+    const cleanGenerate = vi.fn(async (call: { messages?: unknown }) =>
+      call.messages ? { text: SAMPLE_TEXT } : { output: brief },
+    );
+    setServerDeps(fakeDeps(cleanGenerate));
+    const cleanScanRes = await POST(
+      multipart(new Uint8Array([0xff, 0xd8, 0xff]), "scan.jpg", "image/jpeg"),
+    );
+    expect(cleanScanRes.status).toBe(200);
+    const cleanScanBody = await cleanScanRes.json();
+    expect(cleanScanBody.isTranscribed).toBe(true);
+    expect(cleanScanBody.extractionSource).toBe("transcription");
+    expect(cleanScanBody.hasUnreadableSections).toBe(false);
+    expect(cleanScanBody.result.isTranscribed).toBe(true);
+    expect(cleanScanBody.result.hasUnreadableSections).toBe(false);
+
+    // 3. Transcribed scan with [unreadable] marker
+    const unreadableGenerate = vi.fn(async (call: { messages?: unknown }) =>
+      call.messages
+        ? {
+            text: `RENT AGREEMENT\n\n1. Deposit\nThe tenant pays a deposit of three months rent [unreadable] within thirty days.\n\n2. Notice\nEither party may end this agreement with thirty days written notice.`,
+          }
+        : { output: brief },
+    );
+    setServerDeps(fakeDeps(unreadableGenerate));
+    const unreadableScanRes = await POST(
+      multipart(new Uint8Array([0xff, 0xd8, 0xff]), "unreadable.jpg", "image/jpeg"),
+    );
+    expect(unreadableScanRes.status).toBe(200);
+    const unreadableScanBody = await unreadableScanRes.json();
+    expect(unreadableScanBody.isTranscribed).toBe(true);
+    expect(unreadableScanBody.extractionSource).toBe("transcription");
+    expect(unreadableScanBody.hasUnreadableSections).toBe(true);
+    expect(unreadableScanBody.result.isTranscribed).toBe(true);
+    expect(unreadableScanBody.result.hasUnreadableSections).toBe(true);
   });
 });

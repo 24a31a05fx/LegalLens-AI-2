@@ -65,6 +65,22 @@ export function BriefHeader({ result, jurisdiction, resetDelayMs = 2000 }: Brief
           </Button>
         </div>
       </header>
+      {result.analysisStatus === "partial" ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          {t("analysisIncompleteNotice", { n: result.chunksFailed })}
+        </p>
+      ) : null}
+      {result.analysisStatus === "failed" ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200"
+        >
+          {t("analysisFailedNotice")}
+        </p>
+      ) : null}
       <p className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn-text">{t("resultNotice")}</p>
       <AtAGlance result={result} />
       <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">

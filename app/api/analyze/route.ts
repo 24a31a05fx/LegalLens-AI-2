@@ -33,10 +33,35 @@ export async function POST(request: Request): Promise<Response> {
       state: jurisdiction.state,
     };
     // The same text with the same context gives the same brief; the samples hit this constantly.
-    const key = analysisKey({ ...analysis, text: input.text });
-    const result = analysisCache.get(key) ?? (await analyzeDocumentChunked(analysis, deps));
-    analysisCache.set(key, result);
-    return Response.json({ document, result, source: input.source, jurisdiction });
+    const key = analysisKey({
+      text: input.text,
+      situation: input.situation,
+      locale: input.locale,
+      state: jurisdiction.state,
+    });
+    let rawResult = analysisCache.get(key);
+    if (!rawResult) {
+      rawResult = await analyzeDocumentChunked(analysis, deps);
+      analysisCache.set(key, rawResult);
+    }
+
+    const isTranscribed = input.source === "transcription";
+    const result = {
+      ...rawResult,
+      isTranscribed,
+      extractionSource: input.source,
+      hasUnreadableSections: Boolean(input.hasUnreadableSections),
+    };
+
+    return Response.json({
+      document,
+      result,
+      source: input.source,
+      jurisdiction,
+      isTranscribed,
+      extractionSource: input.source,
+      hasUnreadableSections: Boolean(input.hasUnreadableSections),
+    });
   } catch (error) {
     return jsonError(toHttpError(error));
   }

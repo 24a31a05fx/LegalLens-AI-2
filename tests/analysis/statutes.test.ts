@@ -134,14 +134,68 @@ describe("attachStatutes", () => {
       search: vi.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("down")),
       getSection: vi.fn(),
     };
-    const { risks: result, lookupsUsed } = await attachStatutes(
-      [risk(1, "a"), risk(2, "b")],
-      client,
-      { state: null },
-    );
+    const {
+      risks: result,
+      lookupsUsed,
+      searchRequestsUsed,
+    } = await attachStatutes([risk(1, "a"), risk(2, "b")], client, { state: null });
     expect(result.map((r) => r.statute)).toEqual([null, null]);
     expect(lookupsUsed).toBe(2);
+    expect(searchRequestsUsed).toBe(2);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+
+  it("enforces separate search request budget across risks and stops searching when exhausted", async () => {
+    // Each risk could trigger up to 3 searches (state, plain, centralAct).
+    // With 2 risks, that could be 6 searches.
+    // If maxSearchRequests is capped at 3, only 3 searches may occur total.
+    const searchFn = vi.fn().mockResolvedValue([]); // all return empty so each risk tries state, then plain, then central
+    const client: IndiaCodeClient = {
+      search: searchFn,
+      getSection: vi.fn(),
+    };
+
+    const risks = [
+      { ...risk(1, "query1"), severity: "high" as const },
+      { ...risk(2, "query2"), severity: "high" as const },
+    ];
+
+    const {
+      risks: result,
+      lookupsUsed,
+      searchRequestsUsed,
+    } = await attachStatutes(risks, client, {
+      state: "Karnataka",
+      centralAct: "Contract Act",
+      maxAttachments: 2,
+      maxSearchRequests: 3,
+    });
+
+    // Lookups chosen was 2 (both risks)
+    expect(lookupsUsed).toBe(2);
+    // But search budget was capped at 3!
+    expect(searchRequestsUsed).toBe(3);
+    expect(searchFn).toHaveBeenCalledTimes(3);
+    // Risk 1 exhausted all 3 searches, so Risk 2 got 0 searches and null statute
+    expect(result[0]?.statute).toBeNull();
+    expect(result[1]?.statute).toBeNull();
+  });
+
+  it("breaks within searchWithPreference when remaining searches hit zero mid-attempts", async () => {
+    const searchFn = vi.fn().mockResolvedValue([]);
+    const client: IndiaCodeClient = { search: searchFn, getSection: vi.fn() };
+    const { risks: result, searchRequestsUsed } = await attachStatutes(
+      [risk(1, "query1")],
+      client,
+      {
+        state: "Karnataka",
+        centralAct: "Contract Act",
+        maxSearchRequests: 1,
+      },
+    );
+    expect(searchRequestsUsed).toBe(1);
+    expect(searchFn).toHaveBeenCalledTimes(1);
+    expect(result[0]?.statute).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ vi.mock("ai", async (importOriginal) => {
 import type { UIMessageChunk } from "ai";
 import { POST } from "@/app/api/ask/route";
 import { hideModelError, toModelMessages } from "@/lib/qa/messages";
+import { UNGROUNDED_REPLY } from "@/lib/qa/guard";
 import { setServerDeps } from "@/lib/server/deps";
 import { fakeDeps, fakeStatutes, jsonPost, SAMPLE_TEXT } from "@/tests/api/helpers";
 
@@ -34,7 +35,7 @@ function streamOf(...items: UIMessageChunk[]) {
 const answer: UIMessageChunk[] = [
   { type: "start" },
   { type: "text-start", id: "t" },
-  { type: "text-delta", id: "t", delta: "Yes, with notice." },
+  { type: "text-delta", id: "t", delta: "Yes, with notice under [c2]." },
   { type: "text-end", id: "t" },
   { type: "finish" },
 ];
@@ -59,7 +60,7 @@ describe("POST /api/ask", () => {
     );
     expect(response.status).toBe(200);
     const text = await response.text();
-    expect(text).toContain("Yes, with notice.");
+    expect(text).toContain("Yes, with notice under [c2].");
     expect(text).not.toContain("overloaded");
     expect(streamText).toHaveBeenCalledTimes(2);
 
@@ -105,7 +106,7 @@ describe("POST /api/ask", () => {
     setServerDeps(fakeDeps(onTopic));
     const response = await POST(jsonPost("/api/ask", { document: SAMPLE_TEXT, messages }));
     expect(response.status).toBe(200);
-    await expect(response.text()).resolves.toContain("Yes, with notice.");
+    await expect(response.text()).resolves.toContain("Yes, with notice under [c2].");
   });
 
   it("sends one unavailable error when every model fails before answering", async () => {
@@ -146,13 +147,37 @@ describe("POST /api/ask", () => {
     expect(streamText).not.toHaveBeenCalled();
   });
 
-  it("adds a caution to an answer that never cites the document", async () => {
-    streamText.mockReturnValue(streamOf(...answer));
+  it("suppresses an answer that never cites the document and emits ungrounded reply", async () => {
+    const ungroundedAnswer: UIMessageChunk[] = [
+      { type: "start" },
+      { type: "text-start", id: "t" },
+      { type: "text-delta", id: "t", delta: "The capital of France is Paris." },
+      { type: "text-end", id: "t" },
+      { type: "finish" },
+    ];
+    streamText.mockReturnValue(streamOf(...ungroundedAnswer));
     setServerDeps(fakeDeps(onTopic));
     const response = await POST(jsonPost("/api/ask", { document: SAMPLE_TEXT, messages }));
     const text = await response.text();
-    expect(text).toContain("Yes, with notice.");
-    expect(text).toContain("did not point to any clause");
+    expect(text).not.toContain("Paris");
+    expect(text).toContain(UNGROUNDED_REPLY.en);
+  });
+
+  it("suppresses an answer with a nonexistent citation [c999]", async () => {
+    const fakeCitationAnswer: UIMessageChunk[] = [
+      { type: "start" },
+      { type: "text-start", id: "t" },
+      { type: "text-delta", id: "t", delta: "According to [c999], you must leave." },
+      { type: "text-end", id: "t" },
+      { type: "finish" },
+    ];
+    streamText.mockReturnValue(streamOf(...fakeCitationAnswer));
+    setServerDeps(fakeDeps(onTopic));
+    const response = await POST(jsonPost("/api/ask", { document: SAMPLE_TEXT, messages }));
+    const text = await response.text();
+    expect(text).not.toContain("c999");
+    expect(text).not.toContain("you must leave");
+    expect(text).toContain(UNGROUNDED_REPLY.en);
   });
 
   it("never forwards a provider's error text", () => {

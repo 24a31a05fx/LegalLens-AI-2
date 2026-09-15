@@ -19,21 +19,43 @@ export class HttpError extends Error {
   }
 }
 
+function parseUrlSafe(raw: string | null): URL | null {
+  if (!raw) return null;
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+function getExpectedOrigin(request: Request, reqUrl: URL) {
+  const proto = (
+    request.headers.get("x-forwarded-proto") || reqUrl.protocol.replace(/:$/, "")
+  ).toLowerCase();
+  const host = (
+    request.headers.get("x-forwarded-host") ||
+    request.headers.get("host") ||
+    reqUrl.host
+  ).toLowerCase();
+  return { proto, host };
+}
+
 /** Only browsers on this site may call the API. */
 export function assertSameOrigin(request: Request): void {
   const site = request.headers.get("sec-fetch-site");
   if (site === "same-origin" || site === "none") return;
-  const origin = request.headers.get("origin");
-  const host = request.headers.get("host");
-  if (origin && host && safeHost(origin) === host) return;
-  throw new HttpError(403, "forbidden_origin");
-}
+  if (site) throw new HttpError(403, "forbidden_origin");
 
-function safeHost(origin: string): string | null {
-  try {
-    return new URL(origin).host;
-  } catch {
-    return null;
+  const originUrl = parseUrlSafe(request.headers.get("origin"));
+  const reqUrl = parseUrlSafe(request.url);
+  if (!originUrl || !reqUrl) throw new HttpError(403, "forbidden_origin");
+
+  const expected = getExpectedOrigin(request, reqUrl);
+  const originProto = originUrl.protocol.replace(/:$/, "").toLowerCase();
+  const originHost = originUrl.host.toLowerCase();
+
+  if (originProto !== expected.proto || originHost !== expected.host) {
+    throw new HttpError(403, "forbidden_origin");
   }
 }
 
@@ -43,7 +65,7 @@ export function assertContentLength(request: Request, maxBytes: number): void {
   if (declared > maxBytes) throw new HttpError(413, "payload_too_large");
 }
 
-/** Parse and validate a JSON body. */
+/** Parse and validate a JSON body, verifying size against actual UTF-8 byte length. */
 export async function readJson<T>(
   request: Request,
   schema: ZodType<T>,
@@ -51,7 +73,8 @@ export async function readJson<T>(
 ): Promise<T> {
   assertContentLength(request, maxBytes);
   const raw = await request.text();
-  if (raw.length > maxBytes) throw new HttpError(413, "payload_too_large");
+  const byteLength = new TextEncoder().encode(raw).byteLength;
+  if (byteLength > maxBytes) throw new HttpError(413, "payload_too_large");
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -65,19 +88,107 @@ export async function readJson<T>(
   return result.data;
 }
 
-const MAX_ADDRESS_CHARS = 128;
+/** Validate strict IPv4 dotted-quad syntax without leading zeroes or out-of-range octets. */
+export function isValidIpv4(ip: string): boolean {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return false;
+    if (part.length > 1 && part.startsWith("0")) return false;
+    const num = Number(part);
+    if (num < 0 || num > 255) return false;
+  }
+  return true;
+}
+
+function hasValidIpv6Colons(ip: string): boolean {
+  if (!ip || ip.includes(":::")) return false;
+  if (ip.startsWith(":") && !ip.startsWith("::")) return false;
+  if (ip.endsWith(":") && !ip.endsWith("::")) return false;
+  return (ip.match(/::/g) || []).length <= 1;
+}
+
+function checkIpv4Mapped(ip: string, lastColon: number): boolean | null {
+  const potentialIpv4 = ip.slice(lastColon + 1);
+  if (!potentialIpv4.includes(".")) return null;
+  if (!isValidIpv4(potentialIpv4) || lastColon < 0) return false;
+  const prefix = ip.slice(0, lastColon + 1);
+  return isValidIpv6(prefix + "0");
+}
+
+/** Validate IPv6 syntax including compression (::), standard hex blocks, and IPv4-mapped forms. */
+export function isValidIpv6(ip: string): boolean {
+  if (!hasValidIpv6Colons(ip)) return false;
+
+  const lastColon = ip.lastIndexOf(":");
+  const mapped = checkIpv4Mapped(ip, lastColon);
+  if (mapped !== null) return mapped;
+
+  const doubleColon = ip.includes("::");
+  const parts = ip.split(":");
+  if (!doubleColon && parts.length !== 8) return false;
+  if (doubleColon && parts.length > 8) return false;
+
+  return parts.every((part) => part === "" || /^[0-9a-fA-F]{1,4}$/.test(part));
+}
+
+export function isValidIp(ip: string): boolean {
+  return isValidIpv4(ip) || isValidIpv6(ip);
+}
+
+export interface ClientAddressOptions {
+  trustedPlatformHeader?: string;
+  trustProxyHops?: number;
+}
+
+function getDeploymentOptions(): ClientAddressOptions {
+  const trustedPlatformHeader =
+    process.env.TRUSTED_PLATFORM_HEADER || (process.env.VERCEL === "1" ? "x-real-ip" : undefined);
+  let trustProxyHops = 0;
+  if (process.env.TRUST_PROXY_HOPS) {
+    const parsed = parseInt(process.env.TRUST_PROXY_HOPS, 10);
+    trustProxyHops = Number.isNaN(parsed) || parsed < 0 ? 0 : parsed;
+  } else if (process.env.TRUSTED_PROXY === "true" || process.env.TRUST_PROXY === "true") {
+    trustProxyHops = 1;
+  }
+  return { trustedPlatformHeader, trustProxyHops };
+}
+
+function extractProxyHop(xff: string | null, hops: number): string | null {
+  if (!xff) return null;
+  const parts = xff
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length < hops) return null;
+  const candidate = parts[parts.length - hops];
+  return candidate && isValidIp(candidate) ? candidate : null;
+}
 
 /**
- * The caller's address for rate limiting. Vercel sets `x-real-ip` from the
- * connection, so it wins; the first `x-forwarded-for` entry is only a
- * fallback for other hosts. The result is trimmed, bounded in length, and
- * safe against malformed header values. Never stored.
+ * Determine the caller's address for rate limiting using a deployment-aware strategy:
+ * 1. If a platform header is guaranteed by the hosting provider (e.g. VERCEL=1 with x-real-ip,
+ *    or TRUSTED_PLATFORM_HEADER), prefer it when valid.
+ * 2. If configured for trusted reverse-proxy hops (TRUST_PROXY_HOPS or TRUSTED_PROXY=true),
+ *    extract the client IP from the trusted hop in X-Forwarded-For (from the right).
+ * 3. If no trusted proxy topology is configured, do not trust client-supplied forwarding
+ *    headers, falling back to "unknown" to prevent spoofed header bypass.
  */
-export function clientAddress(request: Request): string {
-  const real = request.headers.get("x-real-ip")?.trim();
-  if (real) return real.slice(0, MAX_ADDRESS_CHARS);
-  const first = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (first) return first.slice(0, MAX_ADDRESS_CHARS);
+export function clientAddress(request: Request, options?: ClientAddressOptions): string {
+  const opts = options ?? getDeploymentOptions();
+
+  // 1. Platform-guaranteed header (e.g. Vercel x-real-ip)
+  if (opts.trustedPlatformHeader) {
+    const raw = request.headers.get(opts.trustedPlatformHeader)?.trim();
+    if (raw && isValidIp(raw)) return raw;
+  }
+
+  // 2. Configured trusted reverse proxy hops
+  if (opts.trustProxyHops && opts.trustProxyHops > 0) {
+    const candidate = extractProxyHop(request.headers.get("x-forwarded-for"), opts.trustProxyHops);
+    if (candidate) return candidate;
+  }
+
   return "unknown";
 }
 

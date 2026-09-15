@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useT } from "@/components/locale-provider";
 
-export const SOURCE_URL = "https://github.com/Bisman-Singh/clausesaathi";
+export const SOURCE_URL = "https://github.com/24a31a05fx/legallens-ai-5fx";
 
 export function SiteFooter() {
   const t = useT();

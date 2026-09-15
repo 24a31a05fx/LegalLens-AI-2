@@ -17,16 +17,20 @@ export function statuteTools(client: IndiaCodeClient, state: IndianState | null)
           .describe("Plain search phrase, e.g. 'security deposit refund'"),
       }),
       execute: async ({ query }) => {
-        const hits = await client.search(query, 10);
-        const best = pickForJurisdiction(hits, state);
-        if (!best) return { found: false as const };
-        return {
-          found: true as const,
-          act: best.act,
-          section: best.title,
-          excerpt: best.snippet,
-          url: best.url,
-        };
+        try {
+          const hits = await client.search(query, 10);
+          const best = pickForJurisdiction(hits, state);
+          if (!best) return { found: false as const };
+          return {
+            found: true as const,
+            act: best.act,
+            section: best.title,
+            excerpt: best.snippet,
+            url: best.url,
+          };
+        } catch {
+          return { found: false as const };
+        }
       },
     }),
   };

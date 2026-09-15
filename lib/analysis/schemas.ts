@@ -190,7 +190,10 @@ export interface RiskWithStatute extends Risk {
   statute: StatuteReference | null;
 }
 
-/** The brief as delivered to the UI, with verified citations and statutes. */
+export type AnalysisStatus = "complete" | "partial" | "failed";
+export type ExtractionSource = "text" | "pdf" | "transcription";
+
+/** The brief as delivered to the UI, with verified citations, statutes and analysis metadata. */
 export interface AnalysisResult {
   brief: Omit<DocumentBrief, "risks"> & { risks: RiskWithStatute[] };
   /** Citations the model produced that pointed at clauses that do not exist. */
@@ -198,6 +201,14 @@ export interface AnalysisResult {
   model: string;
   lookupsUsed?: number;
   crossReferenceLimitation?: boolean;
+  complete: boolean;
+  chunksProcessed: number;
+  chunksTotal: number;
+  chunksFailed: number;
+  analysisStatus: AnalysisStatus;
+  isTranscribed?: boolean;
+  extractionSource?: ExtractionSource;
+  hasUnreadableSections?: boolean;
 }
 
 export const MANDATORY_DRAFT_DISCLAIMER =

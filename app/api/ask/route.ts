@@ -80,7 +80,10 @@ export async function POST(request: Request): Promise<Response> {
         }).toUIMessageStream({ onError: hideModelError }),
       { onError: (spec) => console.warn("ask: model failed before answering", spec.id) },
     );
-    return createUIMessageStreamResponse({ stream: withGroundingCheck(stream, locale) });
+    const validClauseIds = new Set(document.clauses.map((c) => c.id));
+    return createUIMessageStreamResponse({
+      stream: withGroundingCheck(stream, locale, validClauseIds),
+    });
   } catch (error) {
     return jsonError(toHttpError(error));
   }

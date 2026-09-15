@@ -5,6 +5,8 @@ import {
   parseStatuteRef,
   type FetchLike,
   isIndiaCodeUrl,
+  IndiaCodeApiError,
+  IndiaCodeMalformedError,
 } from "@/lib/statute/indiacode";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -83,18 +85,26 @@ describe("createIndiaCodeClient", () => {
     expect(hit?.snippet).toBe("");
   });
 
-  it("returns no hits when the response does not match the schema", async () => {
+  it("returns genuine empty results when total is 0 and results array is empty", async () => {
+    const client = createIndiaCodeClient(
+      vi.fn<FetchLike>().mockResolvedValue(jsonResponse({ total: 0, results: [] })),
+    );
+    expect(await client.search("unknown query")).toEqual([]);
+  });
+
+  it("throws IndiaCodeMalformedError when the search response does not match the schema", async () => {
     const client = createIndiaCodeClient(
       vi.fn<FetchLike>().mockResolvedValue(jsonResponse({ unexpected: true })),
     );
-    expect(await client.search("anything")).toEqual([]);
+    await expect(client.search("anything")).rejects.toBeInstanceOf(IndiaCodeMalformedError);
   });
 
-  it("throws on a non-2xx response", async () => {
+  it("throws IndiaCodeApiError on a non-2xx response", async () => {
     const client = createIndiaCodeClient(
       vi.fn<FetchLike>().mockResolvedValue(jsonResponse({}, 503)),
     );
-    await expect(client.search("x")).rejects.toThrow("IndiaCode responded 503");
+    await expect(client.search("x")).rejects.toBeInstanceOf(IndiaCodeApiError);
+    await expect(client.search("x")).rejects.toMatchObject({ status: 503 });
   });
 
   it("fetches a section, caches it and derives a url when missing", async () => {
@@ -126,12 +136,38 @@ describe("createIndiaCodeClient", () => {
     });
   });
 
-  it("returns null for a malformed section and caches the miss", async () => {
-    const fetchImpl = vi.fn<FetchLike>().mockImplementation(async () => jsonResponse({ nope: 1 }));
+  it("returns null for a 404 section not found and caches the miss", async () => {
+    const fetchImpl = vi.fn<FetchLike>().mockImplementation(async () => jsonResponse({}, 404));
     const client = createIndiaCodeClient(fetchImpl);
     expect(await client.getSection("a", "1")).toBeNull();
     expect(await client.getSection("a", "1")).toBeNull();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws IndiaCodeMalformedError for a malformed section response", async () => {
+    const fetchImpl = vi.fn<FetchLike>().mockImplementation(async () => jsonResponse({ nope: 1 }));
+    const client = createIndiaCodeClient(fetchImpl);
+    await expect(client.getSection("a", "1")).rejects.toBeInstanceOf(IndiaCodeMalformedError);
+  });
+
+  it("throws IndiaCodeApiError with status 0 when network fetch fails", async () => {
+    const fetchImpl = vi.fn<FetchLike>().mockRejectedValue(new Error("socket hang up"));
+    const client = createIndiaCodeClient(fetchImpl);
+    await expect(client.search("term")).rejects.toMatchObject({ status: 0 });
+  });
+
+  it("throws IndiaCodeMalformedError when response body contains invalid JSON", async () => {
+    const fetchImpl = vi
+      .fn<FetchLike>()
+      .mockResolvedValue(new Response("<html>bad gateway</html>", { status: 200 }));
+    const client = createIndiaCodeClient(fetchImpl);
+    await expect(client.search("term")).rejects.toBeInstanceOf(IndiaCodeMalformedError);
+  });
+
+  it("rethrows IndiaCodeApiError when getSection encounters server error", async () => {
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(jsonResponse({}, 500));
+    const client = createIndiaCodeClient(fetchImpl);
+    await expect(client.getSection("act", "1")).rejects.toMatchObject({ status: 500 });
   });
 });
 

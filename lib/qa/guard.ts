@@ -28,19 +28,62 @@ export function isInjectionAttempt(question: string): boolean {
 }
 
 const CLAUSE_TAG = /\[c\d+\]/;
+const CITATION_REGEX = /\[c\d+\]/gi;
 const NOT_COVERED: Record<Locale, RegExp> = {
   en: /not cover|does not (?:say|mention|address|deal)|doesn't (?:say|mention|address)|no (?:clause|provision|information)|outside (?:this|the) document|cannot answer|can only answer/i,
   hi: /नहीं (?:बताता|कहता|शामिल|मिलता)|दस्तावेज़ में नहीं|केवल (?:इस )?दस्तावेज़|उत्तर नहीं दे सकत/,
 };
 
-/**
- * A grounded answer either cites a clause or says the document does not cover
- * the point. Anything else is the model drifting, and is not shown.
- */
-export function looksGrounded(answer: string, locale: Locale): boolean {
-  if (answer.trim().length === 0) return true;
-  return CLAUSE_TAG.test(answer) || NOT_COVERED[locale].test(answer) || NOT_COVERED.en.test(answer);
+/** Extracts all clause ids cited in an answer, e.g. ["c1", "c12"]. */
+export function extractCitations(text: string): string[] {
+  const matches = text.match(CITATION_REGEX);
+  if (!matches) return [];
+  return matches.map((tag) => tag.slice(1, -1).toLowerCase());
 }
+
+/**
+ * A grounded answer either cites valid clauses from the document or says the
+ * document does not cover the point.
+ *
+ * Citation ID Validity vs Evidence Support:
+ * This check deterministically verifies Citation ID Validity (that every cited
+ * [cN] clause exists in the segmented document). It does not perform deep semantic
+ * claim-to-evidence proof, which is tracked as a future enhancement. Nonexistent
+ * citations (e.g. [c999]) or mixed valid/invalid citations fail grounding.
+ */
+export function looksGrounded(
+  answer: string,
+  locale: Locale,
+  validClauseIds?: ReadonlySet<string> | Iterable<string>,
+): boolean {
+  if (answer.trim().length === 0) return true;
+
+  const validSet = validClauseIds ? new Set(validClauseIds) : null;
+
+  const cited = extractCitations(answer);
+
+  if (validSet) {
+    // When valid clause IDs are provided, every cited clause must exist in the document,
+    // and at least one valid citation must be present for citation-based grounding.
+    const hasValidCitation = cited.length > 0 && cited.every((id) => validSet.has(id));
+    if (hasValidCitation) return true;
+
+    // If an answer cited invalid/nonexistent clauses, it cannot be considered grounded.
+    if (cited.length > 0) return false;
+  } else {
+    // Fallback when valid clause IDs are not supplied
+    if (CLAUSE_TAG.test(answer)) return true;
+  }
+
+  // Otherwise, accept explicit "not covered" declarations in either language.
+  return NOT_COVERED[locale].test(answer) || NOT_COVERED.en.test(answer);
+}
+
+/** The replacement answer presented when an answer fails the grounding check. */
+export const UNGROUNDED_REPLY: Record<Locale, string> = {
+  en: "I couldn't verify this answer against a specific clause in your document.",
+  hi: "मैं आपके दस्तावेज़ के किसी विशिष्ट खंड से इस उत्तर को सत्यापित नहीं कर सका।",
+};
 
 /** Appended to an answer that ended without citing the document or saying it does not cover the point. */
 export const UNGROUNDED_NOTE: Record<Locale, string> = {

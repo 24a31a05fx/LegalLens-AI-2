@@ -19,7 +19,11 @@ export interface StatuteOptions {
   hints?: string[];
   /** A central act to name in a last search when state-specific searches find nothing. */
   centralAct?: string | null;
+  /** Maximum risks to attach statutes to (defaults to LIMITS.MAX_STATUTE_ATTACHMENTS). */
   maxLookups?: number;
+  maxAttachments?: number;
+  /** Maximum external search requests across all risks (defaults to LIMITS.MAX_STATUTE_SEARCH_REQUESTS). */
+  maxSearchRequests?: number;
 }
 
 const SEVERITY_RANK: Record<Risk["severity"], number> = { high: 0, medium: 1, low: 2 };
@@ -39,6 +43,7 @@ function chooseLookups(risks: Risk[], maxLookups: number): Set<number> {
 export interface AttachStatutesResult {
   risks: RiskWithStatute[];
   lookupsUsed: number;
+  searchRequestsUsed: number;
 }
 
 export async function attachStatutes(
@@ -46,18 +51,32 @@ export async function attachStatutes(
   client: IndiaCodeClient,
   options: StatuteOptions,
 ): Promise<AttachStatutesResult> {
-  const chosen = chooseLookups(risks, options.maxLookups ?? LIMITS.MAX_STATUTE_LOOKUPS);
+  const maxAttachments =
+    options.maxAttachments ?? options.maxLookups ?? LIMITS.MAX_STATUTE_ATTACHMENTS;
+  const maxSearchRequests = options.maxSearchRequests ?? LIMITS.MAX_STATUTE_SEARCH_REQUESTS;
+  const chosen = chooseLookups(risks, maxAttachments);
   const hints = options.hints ?? [];
-  const withStatutes = await Promise.all(
-    risks.map(async (risk, index) => {
-      if (!chosen.has(index)) return { ...risk, statute: null };
-      const query = (risk.statuteQuery as string).trim();
-      return { ...risk, statute: await lookup(client, query, options, hints) };
-    }),
-  );
+
+  const budget = {
+    remaining: maxSearchRequests,
+    used: 0,
+  };
+
+  const withStatutes: RiskWithStatute[] = [];
+  for (const [i, risk] of risks.entries()) {
+    if (!chosen.has(i) || budget.remaining <= 0) {
+      withStatutes.push({ ...risk, statute: null });
+      continue;
+    }
+    const query = (risk.statuteQuery as string).trim();
+    const statute = await lookup(client, query, options, hints, budget);
+    withStatutes.push({ ...risk, statute });
+  }
+
   return {
     risks: withStatutes,
     lookupsUsed: chosen.size,
+    searchRequestsUsed: budget.used,
   };
 }
 
@@ -72,6 +91,7 @@ async function searchWithPreference(
   query: string,
   options: StatuteOptions,
   hints: string[],
+  budget: { remaining: number; used: number },
 ) {
   const { state } = options;
   const attempts = [
@@ -80,6 +100,9 @@ async function searchWithPreference(
     ...(options.centralAct ? [`${query} ${options.centralAct}`] : []),
   ];
   for (const attempt of attempts) {
+    if (budget.remaining <= 0) break;
+    budget.remaining--;
+    budget.used++;
     const hit = pickForJurisdiction(
       preferRelevant(await client.search(attempt, HITS_PER_QUERY), hints),
       state,
@@ -94,9 +117,10 @@ async function lookup(
   query: string,
   options: StatuteOptions,
   hints: string[],
+  budget: { remaining: number; used: number },
 ): Promise<StatuteReference | null> {
   try {
-    const hit = await searchWithPreference(client, query, options, hints);
+    const hit = await searchWithPreference(client, query, options, hints, budget);
     if (!hit) return null;
     return { act: hit.act, title: hit.title, snippet: hit.snippet, url: hit.url };
   } catch (error) {

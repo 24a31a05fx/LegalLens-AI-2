@@ -187,6 +187,14 @@ export function mergeResults(results: AnalysisResult[]): AnalysisResult {
   };
 
   const crossReferenceLimitation = results.some((r) => r.crossReferenceLimitation);
+  const chunksProcessed = results.reduce((sum, r) => sum + r.chunksProcessed, 0);
+  const chunksTotal = results.reduce((sum, r) => sum + r.chunksTotal, 0);
+  const chunksFailed = results.reduce((sum, r) => sum + r.chunksFailed, 0);
+  const complete = results.every((r) => r.complete) && chunksFailed === 0;
+  const analysisStatus = complete ? "complete" : chunksProcessed > 0 ? "partial" : "failed";
+
+  const isTranscribed = results.some((r) => r.isTranscribed);
+  const hasUnreadableSections = results.some((r) => r.hasUnreadableSections);
 
   return {
     brief,
@@ -194,5 +202,12 @@ export function mergeResults(results: AnalysisResult[]): AnalysisResult {
     model: first.model,
     lookupsUsed,
     ...(crossReferenceLimitation ? { crossReferenceLimitation: true } : {}),
+    complete,
+    chunksProcessed,
+    chunksTotal,
+    chunksFailed,
+    analysisStatus,
+    ...(isTranscribed ? { isTranscribed: true } : {}),
+    ...(hasUnreadableSections ? { hasUnreadableSections: true } : {}),
   };
 }

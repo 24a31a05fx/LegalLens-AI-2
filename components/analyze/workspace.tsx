@@ -84,8 +84,11 @@ function AnalysisResultSection({
       key={`${analysis.response.document.charCount}:${analysis.documentText.slice(0, 64)}`}
       className="result-enter flex flex-col gap-6"
     >
-      {analysis.response.source === "transcription" ? (
+      {analysis.response.source === "transcription" || analysis.response.result.isTranscribed ? (
         <Alert tone="warn">{t("noticeTranscribed")}</Alert>
+      ) : null}
+      {analysis.response.result.hasUnreadableSections ? (
+        <Alert tone="warn">{t("noticeUnreadableSections")}</Alert>
       ) : null}
       <AnalysisView
         document={analysis.response.document}

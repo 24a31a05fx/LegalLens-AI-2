@@ -81,7 +81,7 @@ const en = {
   errorNoTextFound:
     "No readable text was found in that file. Try a clearer photo or paste the text.",
   noticeTranscribed:
-    "This text was transcribed from your scan or photo by the AI. Check names, amounts and dates against the original before relying on them.",
+    "This text was transcribed from your scan or photo by the AI. Extracted details — including dates, amounts, names, percentages, and clause numbers — have not been independently verified and may contain extraction errors. Always check them against the original before relying on them.",
   errorRateLimited: "Too many requests. Please wait a minute and try again.",
   errorAiUnavailable: "The AI service is busy right now. Please try again in a moment.",
   errorGeneric: "Something went wrong. Please try again.",
@@ -224,6 +224,12 @@ const en = {
     "You are currently offline. Analysis and AI features require an active internet connection.",
   crossReferenceNotice:
     "This document was long enough to be analyzed in sections. References to terms defined far from where they\u2019re used may not be fully captured \u2014 double-check definitions against the original document.",
+  noticeUnreadableSections:
+    "Some portions of the scan or photo were unreadable and could not be fully transcribed. Key terms or clauses in those sections may be missing.",
+  analysisIncompleteNotice:
+    "Analysis incomplete \u2014 {n} sections could not be analyzed. Results below cover only the analyzed sections.",
+  analysisFailedNotice:
+    "Analysis incomplete \u2014 no sections could be analyzed. Please try again or submit a shorter excerpt.",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -302,7 +308,7 @@ const hi = {
   errorPdfUnreadable: "यह फ़ाइल PDF के रूप में पढ़ी नहीं जा सकी।",
   errorNoTextFound: "इस फ़ाइल में पढ़ने लायक पाठ नहीं मिला। साफ़ फ़ोटो लें या पाठ चिपकाएँ।",
   noticeTranscribed:
-    "यह पाठ AI ने आपके स्कैन या फ़ोटो से लिखकर निकाला है। भरोसा करने से पहले नाम, राशि और तारीखें मूल दस्तावेज़ से मिला लें।",
+    "यह पाठ AI ने आपके स्कैन या फ़ोटो से लिखकर निकाला है। निकाली गई जानकारी — जिसमें तारीखें, राशियाँ, नाम, प्रतिशत और खंड संख्याएँ शामिल हैं — स्वतंत्र रूप से सत्यापित नहीं हैं और इनमें त्रुटियाँ हो सकती हैं। भरोसा करने से पहले मूल दस्तावेज़ से ज़रूर मिला लें।",
   errorRateLimited: "बहुत सारे अनुरोध। कृपया एक मिनट रुककर फिर प्रयास करें।",
   errorAiUnavailable: "AI सेवा अभी व्यस्त है। कृपया थोड़ी देर में फिर प्रयास करें।",
   errorGeneric: "कुछ गड़बड़ हो गई। कृपया फिर प्रयास करें।",
@@ -445,6 +451,12 @@ const hi = {
     "आप वर्तमान में ऑफ़लाइन हैं। विश्लेषण और एआई सुविधाओं के लिए सक्रिय इंटरनेट कनेक्शन आवश्यक है।",
   crossReferenceNotice:
     "इस दस्तावेज़ का विश्लेषण लंबाई के कारण भागों में किया गया था। दूर परिभाषित शब्दों के संदर्भ पूरी तरह से शामिल नहीं हो सकते हैं — मूल दस्तावेज़ से परिभाषाओं की दोबारा जाँच करें।",
+  noticeUnreadableSections:
+    "स्कैन या फ़ोटो के कुछ हिस्से पढ़े नहीं जा सके और पूरी तरह ट्रांसक्राइब नहीं हो सके। उन हिस्सों के महत्वपूर्ण नियम या खंड छूट सकते हैं।",
+  analysisIncompleteNotice:
+    "विश्लेषण अधूरा है — {n} खंडों का विश्लेषण नहीं किया जा सका। नीचे दिए गए परिणाम केवल विश्लेषित खंडों को शामिल करते हैं।",
+  analysisFailedNotice:
+    "विश्लेषण अधूरा है — किसी भी खंड का विश्लेषण नहीं किया जा सका। कृपया पुनः प्रयास करें या छोटा अंश प्रस्तुत करें।",
 } as const satisfies Record<TranslationKey, string>;
 
 export const translations: Record<Locale, Record<TranslationKey, string>> = { en, hi };

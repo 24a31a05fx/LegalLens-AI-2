@@ -162,6 +162,48 @@ describe("AnalysisView", () => {
       screen.queryByText(/This document was long enough to be analyzed in sections/),
     ).toBeNull();
   });
+
+  it("renders partial analysis warning when analysisStatus is partial", () => {
+    renderWithLocale(
+      <AnalysisView
+        document={FIXTURE_DOCUMENT}
+        jurisdiction={{ state: null, basis: "none" }}
+        result={{
+          ...FIXTURE_RESULT,
+          complete: false,
+          chunksProcessed: 2,
+          chunksTotal: 3,
+          chunksFailed: 1,
+          analysisStatus: "partial",
+        }}
+        documentText="doc"
+        state=""
+        today="2026-09-13"
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/1 sections could not be analyzed/);
+  });
+
+  it("renders failed analysis warning when analysisStatus is failed", () => {
+    renderWithLocale(
+      <AnalysisView
+        document={FIXTURE_DOCUMENT}
+        jurisdiction={{ state: null, basis: "none" }}
+        result={{
+          ...FIXTURE_RESULT,
+          complete: false,
+          chunksProcessed: 0,
+          chunksTotal: 2,
+          chunksFailed: 2,
+          analysisStatus: "failed",
+        }}
+        documentText="doc"
+        state=""
+        today="2026-09-13"
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/no sections could be analyzed/);
+  });
 });
 
 describe("Timeline", () => {

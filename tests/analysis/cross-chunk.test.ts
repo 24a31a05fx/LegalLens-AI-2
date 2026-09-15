@@ -19,6 +19,11 @@ function fakeResult(briefOverrides: Partial<AnalysisResult["brief"]>): AnalysisR
     },
     droppedCitations: 0,
     model: "test-model",
+    complete: true,
+    chunksProcessed: 1,
+    chunksTotal: 1,
+    chunksFailed: 0,
+    analysisStatus: "complete",
   };
 }
 

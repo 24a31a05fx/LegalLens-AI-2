@@ -74,10 +74,15 @@ const BASE_RESULT: AnalysisResult = {
       },
     ],
     inconsistencies: [],
-    nextSteps: ["Verify registration"],
+    nextSteps: ["Review agreement."],
     questionsForLawyer: ["Is this lock-in valid?"],
     checklist: ["Identity proof", "Bank statements"],
   },
+  complete: true,
+  chunksProcessed: 1,
+  chunksTotal: 1,
+  chunksFailed: 0,
+  analysisStatus: "complete",
 };
 
 describe("formatSummaryText", () => {
@@ -128,6 +133,11 @@ describe("formatSummaryText", () => {
         questionsForLawyer: [],
         checklist: [],
       },
+      complete: true,
+      chunksProcessed: 1,
+      chunksTotal: 1,
+      chunksFailed: 0,
+      analysisStatus: "complete",
     };
     const formatted = formatSummaryText(emptyResult, (k, v) => t("en", k, v));
     expect(formatted).toContain("LEGAL DOCUMENT SUMMARY");

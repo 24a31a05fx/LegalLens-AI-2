@@ -2,42 +2,93 @@ import { describe, expect, it } from "vitest";
 import { mergeInconsistenciesList, mergeResults } from "@/lib/analysis/merge";
 import type { AnalysisResult } from "@/lib/analysis/schemas";
 
+const DEFAULT_RESULT: AnalysisResult = {
+  brief: {
+    documentType: "Lease Agreement",
+    parties: ["Landlord", "Tenant"],
+    summary: [{ text: "Initial deposit required.", clauseIds: ["c1"], confidence: "high" }],
+    keyTerms: [{ term: "Premises", meaning: "The property at Flat 101", clauseId: "c1" }],
+    obligations: [
+      {
+        party: "Tenant",
+        action: "Pay rent",
+        clauseId: "c1",
+        deadline: { kind: "relative", days: 5, from: "start of month" },
+      },
+    ],
+    risks: [
+      {
+        title: "Late fee penalty",
+        severity: "medium",
+        clauseId: "c1",
+        explanation: "Late fee applies after 5 days",
+        statuteQuery: "rent late fee limit",
+        statute: null,
+      },
+    ],
+    inconsistencies: [{ description: "Rent amount varies in preamble", clauseIds: ["c1"] }],
+    nextSteps: ["Sign contract"],
+    questionsForLawyer: ["Is late fee valid?"],
+    checklist: ["PAN card copy"],
+  },
+  droppedCitations: 0,
+  model: "google/gemini-3.6-flash",
+  complete: true,
+  chunksProcessed: 1,
+  chunksTotal: 1,
+  chunksFailed: 0,
+  analysisStatus: "complete",
+};
+
+function applyOverrides(base: AnalysisResult, overrides: Record<string, unknown>): AnalysisResult {
+  const {
+    dropped,
+    model,
+    complete,
+    chunksProcessed,
+    chunksTotal,
+    chunksFailed,
+    analysisStatus,
+    isTranscribed,
+    hasUnreadableSections,
+    ...brief
+  } = overrides;
+  Object.assign(base.brief, brief);
+  if (dropped !== undefined) base.droppedCitations = Number(dropped);
+  if (model !== undefined) base.model = String(model);
+  if (complete !== undefined) base.complete = Boolean(complete);
+  if (chunksProcessed !== undefined) base.chunksProcessed = Number(chunksProcessed);
+  if (chunksTotal !== undefined) base.chunksTotal = Number(chunksTotal);
+  if (chunksFailed !== undefined) base.chunksFailed = Number(chunksFailed);
+  if (analysisStatus !== undefined) {
+    base.analysisStatus = analysisStatus as AnalysisResult["analysisStatus"];
+  }
+  if (isTranscribed !== undefined) base.isTranscribed = Boolean(isTranscribed);
+  if (hasUnreadableSections !== undefined) {
+    base.hasUnreadableSections = Boolean(hasUnreadableSections);
+  }
+  return base;
+}
+
 function fakeResult(
-  overrides?: Partial<AnalysisResult["brief"]> & { dropped?: number; model?: string },
+  overrides?: Partial<AnalysisResult["brief"]> & {
+    dropped?: number;
+    model?: string;
+    complete?: boolean;
+    chunksProcessed?: number;
+    chunksTotal?: number;
+    chunksFailed?: number;
+    analysisStatus?: AnalysisResult["analysisStatus"];
+    isTranscribed?: boolean;
+    hasUnreadableSections?: boolean;
+  },
 ): AnalysisResult {
-  return {
-    brief: {
-      documentType: "Lease Agreement",
-      parties: ["Landlord", "Tenant"],
-      summary: [{ text: "Initial deposit required.", clauseIds: ["c1"], confidence: "high" }],
-      keyTerms: [{ term: "Premises", meaning: "The property at Flat 101", clauseId: "c1" }],
-      obligations: [
-        {
-          party: "Tenant",
-          action: "Pay rent",
-          clauseId: "c1",
-          deadline: { kind: "relative", days: 5, from: "start of month" },
-        },
-      ],
-      risks: [
-        {
-          title: "Late fee penalty",
-          severity: "medium",
-          clauseId: "c1",
-          explanation: "Late fee applies after 5 days",
-          statuteQuery: "rent late fee limit",
-          statute: null,
-        },
-      ],
-      inconsistencies: [{ description: "Rent amount varies in preamble", clauseIds: ["c1"] }],
-      nextSteps: ["Sign contract"],
-      questionsForLawyer: ["Is late fee valid?"],
-      checklist: ["PAN card copy"],
-      ...overrides,
-    },
-    droppedCitations: overrides?.dropped ?? 0,
-    model: overrides?.model ?? "google/gemini-3.6-flash",
+  const base: AnalysisResult = {
+    ...DEFAULT_RESULT,
+    brief: { ...DEFAULT_RESULT.brief },
   };
+  if (!overrides) return base;
+  return applyOverrides(base, overrides);
 }
 
 describe("mergeResults", () => {
@@ -328,5 +379,82 @@ describe("mergeResults", () => {
     const r2 = { ...fakeResult(), crossReferenceLimitation: true };
     const merged = mergeResults([r1, r2]);
     expect(merged.crossReferenceLimitation).toBe(true);
+  });
+
+  it("merges completion metadata when all chunks succeed", () => {
+    const r1 = fakeResult({
+      complete: true,
+      chunksProcessed: 1,
+      chunksTotal: 1,
+      chunksFailed: 0,
+      analysisStatus: "complete",
+    });
+    const r2 = fakeResult({
+      complete: true,
+      chunksProcessed: 1,
+      chunksTotal: 1,
+      chunksFailed: 0,
+      analysisStatus: "complete",
+    });
+    const merged = mergeResults([r1, r2]);
+    expect(merged.complete).toBe(true);
+    expect(merged.chunksProcessed).toBe(2);
+    expect(merged.chunksTotal).toBe(2);
+    expect(merged.chunksFailed).toBe(0);
+    expect(merged.analysisStatus).toBe("complete");
+  });
+
+  it("merges completion metadata when some chunks fail", () => {
+    const r1 = fakeResult({
+      complete: true,
+      chunksProcessed: 1,
+      chunksTotal: 1,
+      chunksFailed: 0,
+      analysisStatus: "complete",
+    });
+    const r2 = fakeResult({
+      complete: false,
+      chunksProcessed: 0,
+      chunksTotal: 1,
+      chunksFailed: 1,
+      analysisStatus: "failed",
+    });
+    const merged = mergeResults([r1, r2]);
+    expect(merged.complete).toBe(false);
+    expect(merged.chunksProcessed).toBe(1);
+    expect(merged.chunksTotal).toBe(2);
+    expect(merged.chunksFailed).toBe(1);
+    expect(merged.analysisStatus).toBe("partial");
+  });
+
+  it("merges completion metadata when zero chunks succeed", () => {
+    const r1 = fakeResult({
+      complete: false,
+      chunksProcessed: 0,
+      chunksTotal: 1,
+      chunksFailed: 1,
+      analysisStatus: "failed",
+    });
+    const r2 = fakeResult({
+      complete: false,
+      chunksProcessed: 0,
+      chunksTotal: 1,
+      chunksFailed: 1,
+      analysisStatus: "failed",
+    });
+    const merged = mergeResults([r1, r2]);
+    expect(merged.complete).toBe(false);
+    expect(merged.chunksProcessed).toBe(0);
+    expect(merged.chunksTotal).toBe(2);
+    expect(merged.chunksFailed).toBe(2);
+    expect(merged.analysisStatus).toBe("failed");
+  });
+
+  it("propagates transcription and unreadable provenance flags when present", () => {
+    const r1 = fakeResult({ isTranscribed: true, hasUnreadableSections: false });
+    const r2 = fakeResult({ isTranscribed: false, hasUnreadableSections: true });
+    const merged = mergeResults([r1, r2]);
+    expect(merged.isTranscribed).toBe(true);
+    expect(merged.hasUnreadableSections).toBe(true);
   });
 });

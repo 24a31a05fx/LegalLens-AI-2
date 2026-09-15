@@ -7,7 +7,12 @@ import { chunkDocument } from "@/lib/analysis/chunk";
 import { detectCrossChunkInconsistencies } from "@/lib/analysis/cross-chunk";
 import { mergeInconsistenciesList, mergeResults } from "@/lib/analysis/merge";
 import { analysisSystemPrompt, analysisUserPrompt } from "@/lib/analysis/prompts";
-import { documentBriefWireSchema, toBrief, type AnalysisResult } from "@/lib/analysis/schemas";
+import {
+  documentBriefWireSchema,
+  toBrief,
+  type AnalysisResult,
+  type AnalysisStatus,
+} from "@/lib/analysis/schemas";
 import { attachStatutes } from "@/lib/analysis/statutes";
 import { centralActFor, domainHints } from "@/lib/statute/domain";
 import type { ParsedDocument } from "@/lib/document/types";
@@ -70,6 +75,11 @@ export async function analyzeDocument(
     droppedCitations: dropped,
     model: `${model.provider}/${model.id}`,
     lookupsUsed,
+    complete: true,
+    chunksProcessed: 1,
+    chunksTotal: 1,
+    chunksFailed: 0,
+    analysisStatus: "complete",
   };
 }
 
@@ -91,12 +101,17 @@ async function processChunks(
     if (Date.now() - startTime >= AI_DEADLINE_MS) {
       break;
     }
-    const result = await analyzeDocument(
-      { ...input, document: chunk.document, maxStatuteLookups: remainingLookups },
-      deps,
-    );
-    remainingLookups = Math.max(0, remainingLookups - (result.lookupsUsed as number));
-    results.push(result);
+    try {
+      const result = await analyzeDocument(
+        { ...input, document: chunk.document, maxStatuteLookups: remainingLookups },
+        deps,
+      );
+      remainingLookups = Math.max(0, remainingLookups - (result.lookupsUsed as number));
+      results.push(result);
+    } catch (error) {
+      console.warn("chunk analysis error", error);
+      break;
+    }
   }
 
   return results;
@@ -121,13 +136,31 @@ function reconcileMergedResults(results: AnalysisResult[]): AnalysisResult {
   return merged;
 }
 
+interface ChunkCompletionMeta {
+  complete: boolean;
+  chunksProcessed: number;
+  chunksTotal: number;
+  chunksFailed: number;
+  analysisStatus: AnalysisStatus;
+}
+
+function getProvenanceMeta(merged: AnalysisResult) {
+  return {
+    isTranscribed: merged.isTranscribed,
+    extractionSource: merged.extractionSource,
+    hasUnreadableSections: merged.hasUnreadableSections,
+  };
+}
+
 function finalizeMergedResult(
   merged: AnalysisResult,
   fullDocument: ParsedDocument,
   hasLimitation: boolean,
+  completion: ChunkCompletionMeta,
 ): AnalysisResult {
   const validIds = new Set(fullDocument.clauses.map((clause) => clause.id));
   const { brief: verifiedBrief, dropped } = verifyCitations(merged.brief, validIds);
+  const provenanceMeta = getProvenanceMeta(merged);
 
   return {
     brief: { ...verifiedBrief, risks: merged.brief.risks },
@@ -135,6 +168,8 @@ function finalizeMergedResult(
     model: merged.model,
     lookupsUsed: merged.lookupsUsed,
     ...(hasLimitation ? { crossReferenceLimitation: true } : {}),
+    ...completion,
+    ...provenanceMeta,
   };
 }
 
@@ -164,13 +199,34 @@ export async function analyzeDocumentChunked(
   }
 
   const results = await processChunks(chunks, input, deps);
+  const chunksTotal = chunks.length;
+  const chunksProcessed = results.length;
+  const chunksFailed = chunksTotal - chunksProcessed;
+  const complete = chunksProcessed === chunksTotal;
+  const analysisStatus: AnalysisStatus =
+    chunksProcessed === chunksTotal ? "complete" : chunksProcessed > 0 ? "partial" : "failed";
+
   if (results.length === 0) {
-    return analyzeDocument({ ...input, document: firstChunk.document }, deps);
+    // Fallback does NOT increment chunksProcessed; record as failed
+    const fallback = await analyzeDocument({ ...input, document: firstChunk.document }, deps);
+    return finalizeMergedResult(fallback, input.document, true, {
+      complete: false,
+      chunksProcessed: 0,
+      chunksTotal,
+      chunksFailed: chunksTotal,
+      analysisStatus: "failed",
+    });
   }
 
   const merged = reconcileMergedResults(results);
   const hasLimitation =
     chunks.some((c) => c.crossReferenceLimitation) || Boolean(merged.crossReferenceLimitation);
 
-  return finalizeMergedResult(merged, input.document, hasLimitation);
+  return finalizeMergedResult(merged, input.document, hasLimitation, {
+    complete,
+    chunksProcessed,
+    chunksTotal,
+    chunksFailed,
+    analysisStatus,
+  });
 }

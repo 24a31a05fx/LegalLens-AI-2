@@ -77,20 +77,62 @@ export interface StatuteSection {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+export class IndiaCodeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "IndiaCodeError";
+  }
+}
+
+export class IndiaCodeApiError extends IndiaCodeError {
+  constructor(
+    readonly status: number,
+    readonly url: string,
+    message?: string,
+  ) {
+    super(message ?? `IndiaCode responded ${status} for ${url}`);
+    this.name = "IndiaCodeApiError";
+  }
+}
+
+export class IndiaCodeMalformedError extends IndiaCodeError {
+  constructor(
+    readonly url: string,
+    override readonly cause?: unknown,
+    message?: string,
+  ) {
+    super(message ?? `IndiaCode response was malformed for ${url}`);
+    this.name = "IndiaCodeMalformedError";
+  }
+}
+
 export interface IndiaCodeClient {
   search(query: string, limit?: number): Promise<StatuteHit[]>;
   getSection(actId: string, number: string): Promise<StatuteSection | null>;
 }
 
 async function fetchJson(fetchImpl: FetchLike, url: string): Promise<unknown> {
-  const response = await fetchImpl(url, {
-    headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    throw new Error(`IndiaCode responded ${response.status} for ${url}`);
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new IndiaCodeApiError(0, url, `Failed to reach IndiaCode: ${String(error)}`);
   }
-  return response.json();
+  if (!response.ok) {
+    throw new IndiaCodeApiError(response.status, url);
+  }
+  try {
+    return await response.json();
+  } catch (error) {
+    throw new IndiaCodeMalformedError(
+      url,
+      error,
+      `Invalid JSON returned by IndiaCode: ${String(error)}`,
+    );
+  }
 }
 
 function toHit(raw: z.infer<typeof searchHitSchema>): StatuteHit {
@@ -118,10 +160,13 @@ export function createIndiaCodeClient(fetchImpl: FetchLike = fetch): IndiaCodeCl
         kind: "section",
         limit: String(limit),
       });
-      const parsed = searchResponseSchema.safeParse(
-        await fetchJson(fetchImpl, `${INDIACODE_BASE_URL}/api/v1/search?${params}`),
-      );
-      const hits = parsed.success ? parsed.data.results.map(toHit) : [];
+      const url = `${INDIACODE_BASE_URL}/api/v1/search?${params}`;
+      const raw = await fetchJson(fetchImpl, url);
+      const parsed = searchResponseSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new IndiaCodeMalformedError(url, parsed.error);
+      }
+      const hits = parsed.data.results.map(toHit);
       searchCache.set(key, hits);
       return hits;
     },
@@ -131,8 +176,21 @@ export function createIndiaCodeClient(fetchImpl: FetchLike = fetch): IndiaCodeCl
       const cached = sectionCache.get(key);
       if (cached !== undefined) return cached;
       const url = `${INDIACODE_BASE_URL}/api/v1/${encodeURIComponent(actId)}/section/${encodeURIComponent(number)}`;
-      const parsed = sectionResponseSchema.safeParse(await fetchJson(fetchImpl, url));
-      const section = parsed.success ? toSection(parsed.data) : null;
+      let raw: unknown;
+      try {
+        raw = await fetchJson(fetchImpl, url);
+      } catch (error) {
+        if (error instanceof IndiaCodeApiError && error.status === 404) {
+          sectionCache.set(key, null);
+          return null;
+        }
+        throw error;
+      }
+      const parsed = sectionResponseSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new IndiaCodeMalformedError(url, parsed.error);
+      }
+      const section = toSection(parsed.data);
       sectionCache.set(key, section);
       return section;
     },

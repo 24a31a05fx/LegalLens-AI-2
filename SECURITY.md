@@ -41,9 +41,16 @@ quota, and the usual web application classes (XSS, clickjacking, CSRF).
   failing returns a fixed refusal; the answering prompt is never reached.
 - The document is sent to the answering model inside `<document>` tags with
   an instruction that nothing inside is a command; the only tool is a
-  read-only statute search; every answer is checked for a clause citation or an
-  explicit "not covered", and a caution is appended when it has neither.
-
+  read-only statute search.
+- Q&A answers pass a bounded grounding check (`lib/qa/refusal.ts`, max 8 KB buffer).
+  If the model exceeds the buffer or fails grounding, upstream generation is cancelled
+  and a safe replacement refusal is emitted without leaking unverified output.
+- **Citation ID Validity vs Evidence Support**: The grounding check deterministically
+  verifies _Citation ID Validity_ (that every cited clause tag `[c1]` exists in the
+  segmented document; fictitious or invalid citations like `[c999]` trigger an
+  immediate refusal). It does not perform deep semantic claim-to-evidence proof,
+  which is recorded as a future architectural enhancement rather than claiming
+  citation existence alone guarantees factual correctness.
 - Structured output is validated before rendering; nothing the model returns is
   rendered as HTML or executed.
 - Clause citations the model invents are dropped.
@@ -75,11 +82,12 @@ quota, and the usual web application classes (XSS, clickjacking, CSRF).
 ## Known limitations
 
 - The rate limiter is in-process. On a multi-instance deployment each instance
-  has its own window. A shared store would be the next step.
-- Client IP resolution (`lib/http/guard.ts`) trusts `X-Real-IP` as set by an
-  upstream platform reverse proxy (e.g. Vercel). In deployments without a trusted
-  reverse proxy that strips untrusted forwarding headers, client IP rate limiting
-  can be circumvented via forged headers.
+  has its own window. A shared store (e.g. Redis) would be the next step for distributed deployments.
+- **Client IP & Proxy Assumptions**:
+  - Plain HTTP forwarding headers like `X-Forwarded-For` and `X-Real-IP` are client-controlled and trivially forged unless sanitized, stripped, or overwritten by an upstream network boundary.
+  - **Platform-Managed Deployments (e.g., Vercel)**: When running in environments where the platform terminates TLS and guarantees overwriting the client IP header (e.g. `VERCEL=1` setting `X-Real-IP`), the platform header is trusted.
+  - **Reverse Proxy Deployments (e.g., Nginx, ALB, HAProxy)**: The application supports explicit trusted-proxy hop configuration via `TRUST_PROXY_HOPS` (or `TRUSTED_PROXY=true`). The client IP is extracted from the trusted hop counting from the right of the `X-Forwarded-For` chain.
+  - **Untrusted / Direct Deployments**: If no trusted proxy topology or platform header is configured, client-supplied forwarding headers are completely untrusted and rejected, falling back to a shared `"unknown"` rate-limiting bucket. This prevents attackers from bypassing rate limits by cycling forged `X-Forwarded-For` headers.
 - Same-origin checks depend on browser-sent headers; non-browser clients that
   forge them are limited only by the rate limiter and input caps.
 

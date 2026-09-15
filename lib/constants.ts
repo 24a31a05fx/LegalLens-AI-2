@@ -23,8 +23,12 @@ export const LIMITS = {
   MAX_CHAT_MESSAGES: 12,
   /** Most clauses a document is split into before merging the remainder. */
   MAX_CLAUSES: 250,
-  /** Statute lookups performed per analysis. */
+  /** Statute lookups performed per analysis (backwards-compatible alias for MAX_STATUTE_ATTACHMENTS). */
   MAX_STATUTE_LOOKUPS: 6,
+  /** Maximum statute attachments attached to risks per analysis. */
+  MAX_STATUTE_ATTACHMENTS: 6,
+  /** Maximum external statute search HTTP requests performed across all risks in an analysis. */
+  MAX_STATUTE_SEARCH_REQUESTS: 12,
 } as const;
 
 /** Per-model call budget, in milliseconds, before the next model is tried. */

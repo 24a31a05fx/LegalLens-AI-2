@@ -17,22 +17,55 @@ describe("isInjectionAttempt", () => {
 });
 
 describe("looksGrounded", () => {
-  it("accepts an answer that cites a clause or says the document is silent", () => {
-    expect(looksGrounded("Under [c4] the lock-in is six months.", "en")).toBe(true);
-    expect(looksGrounded("The document does not cover parking.", "en")).toBe(true);
-    expect(looksGrounded("यह दस्तावेज़ में नहीं बताया गया है।", "hi")).toBe(true);
-    expect(looksGrounded("The document does not mention it.", "hi")).toBe(true);
-    expect(looksGrounded("", "en")).toBe(true);
+  const validIds = new Set(["c1", "c2", "c3", "c4"]);
+
+  it("accepts an answer with a valid citation [c3]", () => {
+    expect(looksGrounded("Under [c3] the lock-in is six months.", "en", validIds)).toBe(true);
   });
 
-  it("flags an answer that neither cites nor declines", () => {
-    expect(looksGrounded("The capital of France is Paris.", "en")).toBe(false);
-    expect(looksGrounded("आमतौर पर छह महीने की लॉक-इन होती है।", "hi")).toBe(false);
+  it("rejects an answer with a nonexistent citation [c999]", () => {
+    expect(looksGrounded("Under [c999] the lock-in is six months.", "en", validIds)).toBe(false);
   });
 
-  it("has a refusal and a caution in both languages", () => {
+  it("accepts an answer with multiple valid citations", () => {
+    expect(looksGrounded("Under [c1] and [c2], notice is required.", "en", validIds)).toBe(true);
+  });
+
+  it("rejects an answer with mixed valid and invalid citations", () => {
+    expect(looksGrounded("Under [c1] and [c999], you can terminate.", "en", validIds)).toBe(false);
+  });
+
+  it("rejects an answer containing citation-like text without valid clause citations", () => {
+    expect(looksGrounded("Refer to section c3 or [clause 3] or [c].", "en", validIds)).toBe(false);
+    expect(looksGrounded("According to [c999] you can terminate.", "en", validIds)).toBe(false);
+    expect(
+      looksGrounded("I cannot verify [c999], but actually you can terminate.", "en", validIds),
+    ).toBe(false);
+  });
+
+  it("rejects an answer with no citations that does not declare unmentioned topic", () => {
+    expect(looksGrounded("The capital of France is Paris.", "en", validIds)).toBe(false);
+    expect(looksGrounded("आमतौर पर छह महीने की लॉक-इन होती है।", "hi", validIds)).toBe(false);
+  });
+
+  it("accepts explicitly supported 'not covered' responses in both languages", () => {
+    expect(looksGrounded("The document does not cover parking.", "en", validIds)).toBe(true);
+    expect(looksGrounded("यह दस्तावेज़ में नहीं बताया गया है।", "hi", validIds)).toBe(true);
+    expect(looksGrounded("The document does not mention it.", "hi", validIds)).toBe(true);
+  });
+
+  it("handles empty answer gracefully", () => {
+    expect(looksGrounded("", "en", validIds)).toBe(true);
+  });
+
+  it("has a refusal and ungrounded reply in both languages", () => {
     expect(REFUSAL.en).toMatch(/only answer/);
     expect(REFUSAL.hi).toMatch(/केवल/);
     expect(UNGROUNDED_NOTE.hi).toMatch(/खंड/);
+  });
+
+  it("falls back to general clause citation matching when validIds are omitted", () => {
+    expect(looksGrounded("Under [c1] notice is required.", "en")).toBe(true);
+    expect(looksGrounded("General statement without citation.", "en")).toBe(false);
   });
 });

@@ -31,6 +31,7 @@ export interface AnalyzeRequest {
   state: IndianState | null;
   stateBasis: StateBasis;
   source: DocumentSource;
+  hasUnreadableSections?: boolean;
 }
 
 const jsonSchema = z.object({
@@ -53,7 +54,11 @@ export async function readAnalyzeRequest(
   const contentType = request.headers.get("content-type") ?? "";
   const raw = contentType.startsWith("multipart/form-data")
     ? await readMultipart(request, deps)
-    : { ...(await readJson(request, jsonSchema, MAX_JSON_BYTES)), source: "text" as const };
+    : {
+        ...(await readJson(request, jsonSchema, MAX_JSON_BYTES)),
+        source: "text" as const,
+        hasUnreadableSections: false,
+      };
   return {
     text: validateText(raw.text),
     situation: raw.situation.trim().slice(0, LIMITS.MAX_SITUATION_CHARS),
@@ -61,6 +66,7 @@ export async function readAnalyzeRequest(
     state: raw.state && isIndianState(raw.state) ? raw.state : null,
     stateBasis: toStateBasis(raw.stateBasis),
     source: raw.source,
+    hasUnreadableSections: Boolean(raw.hasUnreadableSections),
   };
 }
 
@@ -71,6 +77,7 @@ interface RawInput {
   state: string | undefined;
   stateBasis: string | undefined;
   source: DocumentSource;
+  hasUnreadableSections?: boolean;
 }
 
 async function readMultipart(request: Request, deps: TranscribeDeps): Promise<RawInput> {
@@ -84,10 +91,11 @@ async function readMultipart(request: Request, deps: TranscribeDeps): Promise<Ra
   const bytes = new Uint8Array(await file.arrayBuffer());
   // The declared type only picks the family; the bytes must agree before anything is parsed or sent on.
   if (sniffMediaType(bytes) !== mediaType) throw new HttpError(400, "unsupported_file");
-  const { text, source } = await readFile(bytes, mediaType, deps);
+  const { text, source, hasUnreadableSections } = await readFile(bytes, mediaType, deps);
   return {
     text,
     source,
+    hasUnreadableSections,
     situation: stringField(form, "situation"),
     locale: stringField(form, "locale"),
     state: stringField(form, "state"),
@@ -100,17 +108,25 @@ async function readFile(
   bytes: Uint8Array,
   mediaType: UploadMediaType,
   deps: TranscribeDeps,
-): Promise<{ text: string; source: DocumentSource }> {
+): Promise<{ text: string; source: DocumentSource; hasUnreadableSections?: boolean }> {
   if (!isImageUpload(mediaType)) {
     try {
-      return { text: (await extractPdfText(bytes)).text, source: "pdf" };
+      return {
+        text: (await extractPdfText(bytes)).text,
+        source: "pdf",
+        hasUnreadableSections: false,
+      };
     } catch (error) {
       if (!(error instanceof PdfError) || error.code !== "no_text") throw error;
     }
   }
   const transcription = await transcribeFile({ bytes, mediaType }, deps);
   if (!transcription) throw new HttpError(400, "no_text_found");
-  return { text: transcription.text, source: "transcription" };
+  return {
+    text: transcription.text,
+    source: "transcription",
+    hasUnreadableSections: transcription.hasUnreadableSections,
+  };
 }
 
 function toStateBasis(value: string | undefined): StateBasis {

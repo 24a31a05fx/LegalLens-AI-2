@@ -77,6 +77,11 @@ export const FIXTURE_RESULT: AnalysisResult = {
   },
   droppedCitations: 1,
   model: "google/gemini-3.6-flash",
+  complete: true,
+  chunksProcessed: 1,
+  chunksTotal: 1,
+  chunksFailed: 0,
+  analysisStatus: "complete",
 };
 
 export const FIXTURE_RESPONSE: AnalyzeResponse = {
